@@ -23,6 +23,7 @@ class AdminSecurity extends BaseConfig
         'roles'=>['view','create','edit','delete','manage_permissions'], 'settings'=>['view','edit'],
         'audit_logs'=>['view','export'],
         'transactions'=>['view','create'],
+        'project_map_lab'=>['view','create','edit','manage_assets','manage_floors','publish'],
     ];
 
     public const TABS = [
@@ -35,5 +36,6 @@ class AdminSecurity extends BaseConfig
         'mapping'=>'erp_mapping.view','heads'=>'erp_mapping.view','synchronization'=>'erp_sync.view',
         'agents'=>'agents.view','agencies'=>'agencies.view','inquiries'=>'leads.view','reports'=>'reports.view',
         'users'=>'users.view','roles'=>'roles.view','settings'=>'settings.view','activity'=>'audit_logs.view','components'=>'settings.view',
+        'project-map-lab'=>'project_map_lab.view',
     ];
 }

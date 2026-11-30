@@ -27,7 +27,7 @@ class AdminSecuritySeeder extends Seeder
             $existing=$this->db->table('admin_roles')->where('slug',$slug)->get()->getRowArray();
             if($existing) {
                 // The protected Super Admin role always receives newly registered permissions.
-                if($slug==='super_admin')foreach($this->db->table('admin_permissions')->get()->getResultArray()as$p)if(!$this->db->table('admin_role_permissions')->where('role_id',$existing['id'])->where('permission_id',$p['id'])->countAllResults()) {
+                if($slug==='super_admin')foreach($this->db->table('admin_permissions')->get()->getResultArray()as$p)if(!str_starts_with((string)$p['permission_key'],'project_map_lab.')&&!$this->db->table('admin_role_permissions')->where('role_id',$existing['id'])->where('permission_id',$p['id'])->countAllResults()) {
                     $this->db->table('admin_role_permissions')->insert(['role_id'=>$existing['id'],'permission_id'=>$p['id']]);
                     $this->db->query('UPDATE admin_users SET auth_version=auth_version+1 WHERE id IN (SELECT user_id FROM admin_user_roles WHERE role_id=?)',[$existing['id']]);
                 }

@@ -19,6 +19,21 @@ class AdminPermission implements FilterInterface
         if($method==='POST'&&preg_match('~^admin/dealer-logins/\d+/login/(create|username|reset|enable|disable|revoke)$~D',$path,$credential))return $credential[1]==='revoke'?'agencies.deactivate':'agencies.edit';
         if(in_array($path,['admin/logout','admin/profile','admin/change-password'],true))return '';
         if(in_array($path,['admin','admin/dashboard'],true))return 'dashboard.view';
+        if (preg_match('~^admin/project-map-lab(?:/(.*))?$~D', $path, $mapLab)) {
+            $tail = $mapLab[1] ?? '';
+            if ($tail === '') return $method === 'GET' ? 'project_map_lab.view' : null;
+            if ($method === 'GET' && $tail === 'maps') return 'project_map_lab.view';
+            if ($method === 'GET' && $tail === 'maps/new') return 'project_map_lab.create';
+            if ($method === 'POST' && $tail === 'maps') return 'project_map_lab.create';
+            if ($method === 'GET' && preg_match('~^maps/[1-9][0-9]*(?:/(?:assets|floors|readiness|versions))?$~D', $tail)) return 'project_map_lab.view';
+            if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/configuration$~D', $tail)) return 'project_map_lab.edit';
+            if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/assets$~D', $tail)) return 'project_map_lab.manage_assets';
+            if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/assets/[1-9][0-9]*/archive$~D', $tail)) return 'project_map_lab.manage_assets';
+            if ($method === 'GET' && preg_match('~^maps/[1-9][0-9]*/assets/[1-9][0-9]*/(download|preview)$~D', $tail)) return 'project_map_lab.manage_assets';
+            if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/floors$~D', $tail)) return 'project_map_lab.manage_floors';
+            if ($method === 'POST' && preg_match('~^floors/[1-9][0-9]*/(archive|reorder)$~D', $tail)) return 'project_map_lab.manage_floors';
+            return null;
+        }
         if ($path === 'admin/property-explorer') return match ($method) { 'GET' => 'projects.view', 'POST' => 'projects.edit', default => null };
         if ($path === 'admin/property-explorer/fetch' && $method === 'POST') return 'projects.edit';
         if ($method === 'GET' && in_array($path, ['admin/workspace/projects', 'admin/workspace/project-form'], true)) return 'projects.view';

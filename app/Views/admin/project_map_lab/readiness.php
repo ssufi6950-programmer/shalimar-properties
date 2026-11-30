@@ -1,0 +1,8 @@
+<?= $this->extend('admin/layouts/main') ?>
+<?= $this->section('content') ?>
+<?= $this->include('admin/project_map_lab/_header') ?>
+<div class="map-lab-back"><a href="<?= site_url('admin/project-map-lab/maps/'.$map['id']) ?>"><i class="bi bi-arrow-left"></i> <?= esc($map['title']) ?></a></div>
+<nav class="map-lab-tabs"><a href="<?= site_url('admin/project-map-lab/maps/'.$map['id']) ?>">Configuration</a><a href="<?= site_url('admin/project-map-lab/maps/'.$map['id'].'/assets') ?>">Assets</a><a href="<?= site_url('admin/project-map-lab/maps/'.$map['id'].'/floors') ?>">Floors</a><a class="active" href="<?= site_url('admin/project-map-lab/maps/'.$map['id'].'/readiness') ?>">Readiness</a><a href="<?= site_url('admin/project-map-lab/maps/'.$map['id'].'/versions') ?>">Versions</a></nav>
+<section class="card map-lab-card"><div class="card-header"><div><h2 class="h5 mb-1">Map readiness</h2><p class="text-muted mb-0">Checks use saved Map Lab data. No sample assets, live inventory or guessed status is included.</p></div></div><div class="list-group list-group-flush"><?php foreach($readiness as $item): ?><div class="list-group-item map-lab-readiness-row"><span class="map-lab-readiness-icon <?= esc($item['state']) ?>"><i class="bi <?= $item['state']==='ready'?'bi-check-lg':($item['state']==='unavailable'?'bi-lock-fill':'bi-clock') ?>"></i></span><span><strong><?= esc($item['label']) ?></strong><small class="d-block text-muted"><?= esc($item['detail']) ?></small></span><span class="map-lab-status"><?= esc(ucfirst($item['state'])) ?></span></div><?php endforeach ?></div></section>
+<div class="alert alert-secondary mt-3">Publication is unavailable in Phase 2. No public map route or public asset URL exists.</div>
+<?= $this->endSection() ?>
