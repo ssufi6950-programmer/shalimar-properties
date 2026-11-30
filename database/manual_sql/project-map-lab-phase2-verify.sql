@@ -63,4 +63,4 @@ ORDER BY expected.permission_key;
 -- Phase 2 does not create or verify ERP property mappings; these counts should be zero.
 SELECT COUNT(*) AS unit_mapping_rows,
        COALESCE(SUM(erp_mapping_verified = 1), 0) AS verified_mapping_rows
-FROM project_map_units;
+FROM propertys_db.project_map_units;
