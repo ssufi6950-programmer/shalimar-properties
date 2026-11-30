@@ -56,7 +56,7 @@ FROM (
     UNION ALL SELECT 'project_map_lab','manage_floors','project_map_lab.manage_floors','Project Map Lab manage floors'
     UNION ALL SELECT 'project_map_lab','publish','project_map_lab.publish','Project Map Lab publish maps (reserved)'
 ) AS expected
-LEFT JOIN admin_permissions AS existing ON existing.permission_key = expected.permission_key
+LEFT JOIN propertys_db.admin_permissions AS existing ON existing.permission_key = expected.permission_key
 ORDER BY expected.permission_key;
 
 -- Detect unique-key conflicts on module/action even where the permission_key differs.
@@ -71,7 +71,7 @@ FROM (
     UNION ALL SELECT 'project_map_lab','manage_floors','project_map_lab.manage_floors'
     UNION ALL SELECT 'project_map_lab','publish','project_map_lab.publish'
 ) AS expected
-JOIN admin_permissions AS conflicting
+JOIN propertys_db.admin_permissions AS conflicting
   ON conflicting.module = expected.module AND conflicting.action = expected.action
  AND conflicting.permission_key <> expected.permission_key
 ORDER BY expected.permission_key;

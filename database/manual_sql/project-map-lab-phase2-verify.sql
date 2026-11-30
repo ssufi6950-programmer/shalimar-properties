@@ -56,7 +56,7 @@ FROM (
     UNION ALL SELECT 'project_map_lab','manage_floors','project_map_lab.manage_floors','Project Map Lab manage floors'
     UNION ALL SELECT 'project_map_lab','publish','project_map_lab.publish','Project Map Lab publish maps (reserved)'
 ) AS expected
-LEFT JOIN admin_permissions AS actual ON actual.permission_key = expected.permission_key
+LEFT JOIN propertys_db.admin_permissions AS actual ON actual.permission_key = expected.permission_key
 GROUP BY expected.permission_key
 ORDER BY expected.permission_key;
 

@@ -195,7 +195,7 @@ ALTER TABLE project_maps
     ON DELETE RESTRICT ON UPDATE RESTRICT;
 -- Run only after the separate permission preflight reports no CONFLICT.
 -- Existing definitions are left untouched; this statement inserts missing keys only.
-INSERT INTO admin_permissions (module, action, permission_key, description, created_at, updated_at)
+INSERT INTO propertys_db.admin_permissions (module, action, permission_key, description, created_at, updated_at)
 SELECT expected.module, expected.action, expected.permission_key, expected.description, NOW(), NOW()
 FROM (
     SELECT 'project_map_lab' AS module, 'view' AS action, 'project_map_lab.view' AS permission_key, 'Project Map Lab view' AS description
@@ -205,13 +205,13 @@ FROM (
     UNION ALL SELECT 'project_map_lab','manage_floors','project_map_lab.manage_floors','Project Map Lab manage floors'
     UNION ALL SELECT 'project_map_lab','publish','project_map_lab.publish','Project Map Lab publish maps (reserved)'
 ) AS expected
-LEFT JOIN admin_permissions AS existing ON existing.permission_key = expected.permission_key
+LEFT JOIN propertys_db.admin_permissions AS existing ON existing.permission_key = expected.permission_key
 WHERE existing.permission_key IS NULL;
 
 -- Post-install verification: each expected key should appear exactly once with the
 -- expected definition. No roles are granted these permissions by this script.
 SELECT permission_key, module, action, description
-FROM admin_permissions
+FROM propertys_db.admin_permissions
 WHERE permission_key IN (
     'project_map_lab.view','project_map_lab.create','project_map_lab.edit',
     'project_map_lab.manage_assets','project_map_lab.manage_floors','project_map_lab.publish'
