@@ -35,7 +35,11 @@ final class ProjectMapLabService
             'pending_model'=>(int)$db->query("SELECT COUNT(*) AS total FROM project_maps m WHERE NOT EXISTS (SELECT 1 FROM project_map_assets a WHERE a.map_id=m.id AND a.asset_type='glb' AND a.archived_at IS NULL)")->getRow('total'),
             'source_assets'=>(int)$db->table('project_map_assets')->where('archived_at',null)->whereIn('asset_type',['pdf','image'])->countAllResults(),
         ];
-        $maps=$db->query("SELECT m.id,m.project_slug,m.map_key,m.title,m.map_type,m.status,m.updated_at,p.name AS project_name,(SELECT COUNT(*) FROM project_map_assets a WHERE a.map_id=m.id AND a.archived_at IS NULL AND a.asset_type='glb') AS glb_count,(SELECT COUNT(*) FROM project_map_assets a WHERE a.map_id=m.id AND a.archived_at IS NULL AND a.asset_type<>'glb') AS source_count,(SELECT COUNT(*) FROM project_map_floors f WHERE f.map_id=m.id AND f.archived_at IS NULL) AS floor_count FROM project_maps m JOIN portal_projects p ON p.slug=m.project_slug ORDER BY m.updated_at DESC,m.id DESC")->getResultArray();
+        $scope=$this->maps->scopeSchemaReady();
+        $scopeFields=$scope?",m.scope_type,m.erp_source_id,m.erp_head_id,m.erp_subhead_id,h.name AS scope_head_name,sh.name AS scope_subhead_name,s.code AS scope_source_code":"";
+        $scopeJoins=$scope?" LEFT JOIN erp_sources s ON s.id=m.erp_source_id LEFT JOIN erp_heads h ON h.erp_source_id=m.erp_source_id AND h.erp_head_id=m.erp_head_id LEFT JOIN erp_subheads sh ON sh.erp_source_id=m.erp_source_id AND sh.erp_head_id=m.erp_head_id AND sh.erp_subhead_id=m.erp_subhead_id":"";
+        $maps=$db->query("SELECT m.id,m.project_slug,m.map_key,m.title,m.map_type,m.status,m.updated_at,p.name AS project_name{$scopeFields},(SELECT COUNT(*) FROM project_map_assets a WHERE a.map_id=m.id AND a.archived_at IS NULL AND a.asset_type='glb') AS glb_count,(SELECT COUNT(*) FROM project_map_assets a WHERE a.map_id=m.id AND a.archived_at IS NULL AND a.asset_type<>'glb') AS source_count,(SELECT COUNT(*) FROM project_map_floors f WHERE f.map_id=m.id AND f.archived_at IS NULL) AS floor_count FROM project_maps m JOIN portal_projects p ON p.slug=m.project_slug{$scopeJoins} ORDER BY m.updated_at DESC,m.id DESC")->getResultArray();
+        foreach($maps as &$map)$map['scope_label']=match($map['scope_type']??'project'){'sector'=>trim(($map['scope_head_name']??'').' · '.($map['scope_source_code']??'')),'subhead'=>trim(($map['scope_subhead_name']??'').' · '.($map['scope_source_code']??'')),default=>'Whole project'};unset($map);
         return ['initialized'=>true,'stats'=>$stats,'maps'=>$maps,'assets'=>[]];
     }
 
@@ -45,17 +49,21 @@ final class ProjectMapLabService
     {
         $data=$this->mapInput($input);
         if (!$this->db->table('portal_projects')->where('slug',$data['project_slug'])->countAllResults()) throw new InvalidArgumentException('Select an existing SMP project.');
+        $scopeSchema=$this->maps->scopeSchemaReady();
+        if(!$scopeSchema&&$data['scope_type']!=='project')throw new DomainException('Apply the Project Map Lab scope upgrade SQL before creating sector or subhead maps.');
+        $this->validateScope($data);
         $slug=trim((string)$this->db->table('portal_projects')->select('slug')->where('slug',$data['project_slug'])->get()->getRow('slug'));
         if($slug==='')throw new InvalidArgumentException('Select an existing SMP project.');
         $key=$this->mapKey($data['title']);
         $this->db->transBegin();
         try {
-            $this->db->table('project_maps')->insert([
+            $row=[
                 'project_slug'=>$data['project_slug'],'map_key'=>$key,'title'=>$data['title'],'description'=>$data['description'],
                 'map_type'=>$data['map_type'],'default_view'=>$data['default_view'],'status'=>'draft','notes'=>$data['notes'],
                 'camera_json'=>'{}','appearance_json'=>'{}','created_by'=>$actor,'updated_by'=>$actor,
                 'created_at'=>date('Y-m-d H:i:s'),'updated_at'=>date('Y-m-d H:i:s'),
-            ]);
+            ];if($scopeSchema)$row+=['scope_type'=>$data['scope_type'],'erp_source_id'=>$data['erp_source_id'],'erp_head_id'=>$data['erp_head_id'],'erp_subhead_id'=>$data['erp_subhead_id']];
+            $this->db->table('project_maps')->insert($row);
             $id=(int)$this->db->insertID();$this->writeSnapshot($id,$actor);
             if(!$this->db->transStatus())throw new \RuntimeException('Project map database transaction failed.');
             $this->db->transCommit();return $id;
@@ -65,7 +73,8 @@ final class ProjectMapLabService
     public function updateMap(int $id,array $input,int $actor): void
     {
         if(!$this->maps->find($id))throw new DomainException('Project map not found.');
-        $data=$this->mapInput($input);
+        $existing=$this->maps->find($id);$input['scope_type']=$existing['scope_type']??'project';$input['erp_source_id']=$existing['erp_source_id']??null;$input['erp_head_id']=$existing['erp_head_id']??null;$input['erp_subhead_id']=$existing['erp_subhead_id']??null;
+        $data=$this->mapInput($input,true);
         $this->db->transBegin();
         try {
             $this->db->table('project_maps')->where('id',$id)->update([
@@ -78,7 +87,17 @@ final class ProjectMapLabService
         }catch(\Throwable $error){$this->db->transRollback();throw $error;}
     }
 
-    public function findMap(int $id): ?array { return $this->maps->find($id); }
+    public function findMap(int $id): ?array
+    {
+        $map=$this->maps->find($id);if(!$map)return null;
+        if($this->maps->scopeSchemaReady()&&($map['scope_type']??'project')!=='project'){
+            $map['scope_head_name']=$this->db->table('erp_heads')->select('name')->where('erp_source_id',$map['erp_source_id'])->where('erp_head_id',$map['erp_head_id'])->get()->getRow('name')??'';
+            $map['scope_subhead_name']=$this->db->table('erp_subheads')->select('name')->where('erp_source_id',$map['erp_source_id'])->where('erp_head_id',$map['erp_head_id'])->where('erp_subhead_id',$map['erp_subhead_id'])->get()->getRow('name')??'';
+            $map['scope_source_code']=$this->db->table('erp_sources')->select('code')->where('id',$map['erp_source_id'])->get()->getRow('code')??'';
+        }
+        $map['scope_label']=match($map['scope_type']??'project'){'sector'=>trim(($map['scope_head_name']??'').' · '.($map['scope_source_code']??'')),'subhead'=>trim(($map['scope_subhead_name']??'').' · '.($map['scope_source_code']??'')),default=>'Whole project'};
+        return $map;
+    }
 
     public function assets(int $mapId,bool $includeArchived=true): array
     {
@@ -194,7 +213,7 @@ final class ProjectMapLabService
 
     public function assetPath(array $asset): ?string { return $this->storage->path((string)$asset['storage_key']); }
 
-    private function mapInput(array $input): array
+    private function mapInput(array $input,bool $allowProjectScope=false): array
     {
         $slug=trim((string)($input['project_slug']??''));$title=trim((string)($input['title']??''));$description=trim((string)($input['description']??''));$notes=trim((string)($input['notes']??''));
         $types=['2d','basic_3d','realistic_3d','hybrid'];$views=['overview','2d','3d','floorplan'];
@@ -203,7 +222,19 @@ final class ProjectMapLabService
         if($title===''||mb_strlen($title)>150)throw new InvalidArgumentException('Map title is required and must be 150 characters or fewer.');
         if(mb_strlen($description)>2000||mb_strlen($notes)>2000)throw new InvalidArgumentException('Description and notes must be 2,000 characters or fewer.');
         if(!in_array($type,$types,true)||!in_array($view,$views,true))throw new InvalidArgumentException('Choose a supported map type and default view.');
-        return ['project_slug'=>$slug,'title'=>$title,'description'=>$description,'notes'=>$notes,'map_type'=>$type,'default_view'=>$view];
+        $scope=(string)($input['scope_type']??'');if($allowProjectScope&&$scope==='')$scope='project';$validScopes=$allowProjectScope?['project','sector','subhead']:['sector','subhead'];if(!in_array($scope,$validScopes,true))throw new InvalidArgumentException('Choose a sector/head or subhead scope for this map.');
+        $source=isset($input['erp_source_id'])&&$input['erp_source_id']!==''?(int)$input['erp_source_id']:null;$head=isset($input['erp_head_id'])&&$input['erp_head_id']!==''?(int)$input['erp_head_id']:null;$subhead=isset($input['erp_subhead_id'])&&$input['erp_subhead_id']!==''?(int)$input['erp_subhead_id']:null;
+        if($scope==='project'){$source=$head=$subhead=null;}elseif($scope==='sector'){$subhead=null;if(!$source||!$head)throw new InvalidArgumentException('Choose an ERP source and sector/head for this map.');}elseif(!$source||!$head||!$subhead)throw new InvalidArgumentException('Choose an ERP source, sector/head and subhead for this map.');
+        return ['project_slug'=>$slug,'title'=>$title,'description'=>$description,'notes'=>$notes,'map_type'=>$type,'default_view'=>$view,'scope_type'=>$scope,'erp_source_id'=>$source,'erp_head_id'=>$head,'erp_subhead_id'=>$subhead];
+    }
+
+    private function validateScope(array $data): void
+    {
+        if($data['scope_type']==='project')return;
+        if(!$this->db->tableExists('erp_project_mappings'))throw new InvalidArgumentException('ERP project mappings are unavailable; only project-wide maps can be created.');
+        $sql='SELECT m.id FROM erp_project_mappings m JOIN erp_sources s ON s.id=m.erp_source_id JOIN erp_heads h ON h.erp_source_id=m.erp_source_id AND h.erp_head_id=m.erp_head_id JOIN erp_subheads sh ON sh.erp_source_id=m.erp_source_id AND sh.erp_head_id=m.erp_head_id AND sh.erp_subhead_id=m.erp_subhead_id WHERE m.project_slug=? AND m.erp_source_id=? AND m.erp_head_id=? AND m.is_active=1 AND s.is_active=1 AND h.present=1 AND sh.present=1 AND BINARY h.smp_active=BINARY \'yes\' AND BINARY sh.smp_active=BINARY \'yes\'';
+        $params=[$data['project_slug'],$data['erp_source_id'],$data['erp_head_id']];if($data['scope_type']==='subhead'){$sql.=' AND m.erp_subhead_id=?';$params[]=$data['erp_subhead_id'];}
+        if(!$this->db->query($sql.' LIMIT 1',$params)->getRowArray())throw new InvalidArgumentException('The selected sector/subhead is not actively mapped to this SMP project.');
     }
 
     private function mapKey(string $title): string
@@ -227,7 +258,9 @@ final class ProjectMapLabService
         // the same-map composite FKs are satisfied without exposing a partial map.
         $map=$this->db->table('project_maps')->where('id',$mapId)->get()->getRowArray();if(!$map)throw new DomainException('Project map not found.');
         $floors=$this->floors($mapId);$assets=$this->assets($mapId);$units=$this->db->table('project_map_units')->where('map_id',$mapId)->get()->getResultArray();$objects=$this->db->table('project_map_unit_objects')->where('map_id',$mapId)->get()->getResultArray();
-        $snapshot=['map'=>['project_slug'=>$map['project_slug'],'map_key'=>$map['map_key'],'title'=>$map['title'],'description'=>$map['description'],'map_type'=>$map['map_type'],'default_view'=>$map['default_view'],'status'=>'draft','camera_json'=>$map['camera_json'],'appearance_json'=>$map['appearance_json'],'notes'=>$map['notes']],'floors'=>$floors,'units'=>$units,'objects'=>$objects,'assets'=>array_map(static function(array $asset):array{unset($asset['id'],$asset['map_id'],$asset['created_at'],$asset['updated_at']);return $asset;},$assets)];
+        $mapSnapshot=['project_slug'=>$map['project_slug'],'map_key'=>$map['map_key'],'title'=>$map['title'],'description'=>$map['description'],'map_type'=>$map['map_type'],'default_view'=>$map['default_view'],'status'=>'draft','camera_json'=>$map['camera_json'],'appearance_json'=>$map['appearance_json'],'notes'=>$map['notes']];
+        if($this->maps->scopeSchemaReady())$mapSnapshot+=['scope_type'=>$map['scope_type'],'erp_source_id'=>$map['erp_source_id'],'erp_head_id'=>$map['erp_head_id'],'erp_subhead_id'=>$map['erp_subhead_id']];
+        $snapshot=['map'=>$mapSnapshot,'floors'=>$floors,'units'=>$units,'objects'=>$objects,'assets'=>array_map(static function(array $asset):array{unset($asset['id'],$asset['map_id'],$asset['created_at'],$asset['updated_at']);return $asset;},$assets)];
         $version=(int)$this->db->table('project_map_versions')->selectMax('version_number')->where('map_id',$mapId)->get()->getRow('version_number')+1;
         $this->db->table('project_map_versions')->insert(['map_id'=>$mapId,'version_number'=>$version,'version_state'=>'draft','snapshot_json'=>json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE),'created_by'=>$actor,'created_at'=>date('Y-m-d H:i:s')]);
         $this->db->table('project_maps')->where('id',$mapId)->update(['draft_version_id'=>(int)$this->db->insertID(),'updated_by'=>$actor,'updated_at'=>date('Y-m-d H:i:s')]);

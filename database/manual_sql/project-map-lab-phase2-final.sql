@@ -9,6 +9,10 @@ CREATE TABLE project_maps (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     project_slug VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
     map_key VARCHAR(100) NOT NULL,
+    scope_type VARCHAR(16) NOT NULL DEFAULT 'project',
+    erp_source_id INT UNSIGNED NULL,
+    erp_head_id BIGINT UNSIGNED NULL,
+    erp_subhead_id BIGINT UNSIGNED NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT NULL,
     map_type VARCHAR(24) NOT NULL DEFAULT '2d',
@@ -26,6 +30,7 @@ CREATE TABLE project_maps (
     PRIMARY KEY (id),
     UNIQUE KEY uq_pml_project_map_key (project_slug, map_key),
     KEY ix_pml_project_status (project_slug, status, updated_at),
+    KEY ix_pml_scope (project_slug, scope_type, erp_source_id, erp_head_id, erp_subhead_id),
     KEY ix_pml_draft_version (draft_version_id),
     KEY ix_pml_published_version (published_version_id),
     KEY ix_pml_draft_map_version (id, draft_version_id),
@@ -33,7 +38,13 @@ CREATE TABLE project_maps (
     CONSTRAINT fk_pml_maps_project FOREIGN KEY (project_slug) REFERENCES portal_projects (slug) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_pml_maps_created_by FOREIGN KEY (created_by) REFERENCES admin_users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_pml_maps_updated_by FOREIGN KEY (updated_by) REFERENCES admin_users (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-    CONSTRAINT chk_pml_maps_status CHECK (status IN ('draft','published','unpublished'))
+    CONSTRAINT fk_pml_maps_scope_source FOREIGN KEY (erp_source_id) REFERENCES erp_sources (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_pml_maps_status CHECK (status IN ('draft','published','unpublished')),
+    CONSTRAINT chk_pml_maps_scope CHECK (COALESCE(
+        (scope_type='project' AND erp_source_id IS NULL AND erp_head_id IS NULL AND erp_subhead_id IS NULL)
+        OR (scope_type='sector' AND erp_source_id IS NOT NULL AND erp_source_id>0 AND erp_head_id IS NOT NULL AND erp_head_id>0 AND erp_subhead_id IS NULL)
+        OR (scope_type='subhead' AND erp_source_id IS NOT NULL AND erp_source_id>0 AND erp_head_id IS NOT NULL AND erp_head_id>0 AND erp_subhead_id IS NOT NULL AND erp_subhead_id>0), 0
+    )=1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE project_map_floors (
