@@ -106,6 +106,59 @@ final class ProjectMapLabService
         return $query->get()->getResultArray();
     }
 
+    public function viewerModels(int $mapId): array
+    {
+        return array_values(array_filter($this->assets($mapId,false),static fn(array $asset):bool=>$asset['asset_type']==='glb'&&$asset['asset_role']==='realistic_model'));
+    }
+
+    public function saveViewerSettings(int $mapId,array $input,int $actor): void
+    {
+        $map=$this->maps->find($mapId);if(!$map)throw new DomainException('Project map not found.');
+        if(($map['status']??'')!=='draft')throw new DomainException('Viewer settings can only be saved on a draft map.');
+        $camera=$this->decodeViewerJson($input['camera_json']??null,'camera');
+        $appearance=$this->decodeViewerJson($input['appearance_json']??null,'appearance');
+        $position=$camera['position']??null;$target=$camera['target']??null;$fov=$camera['fov']??45;
+        foreach([$position,$target]as$vector){if(!is_array($vector)||array_keys($vector)!==[0,1,2])throw new InvalidArgumentException('Camera position and target must each contain three coordinates.');foreach($vector as$value)if(!is_numeric($value)||!is_finite((float)$value)||(float)$value < -100000||(float)$value > 100000)throw new InvalidArgumentException('Camera coordinates must be finite numbers in the accepted range.');}
+        if(!is_numeric($fov)||!is_finite((float)$fov)||(float)$fov<20||(float)$fov>80)throw new InvalidArgumentException('Camera field of view must be between 20 and 80 degrees.');
+        $background=$appearance['background']??'#e8efea';$mode=$appearance['mode']??'day';$ambient=$appearance['ambient']??1.05;$directional=$appearance['directional']??1.6;
+        if(!is_string($background)||!preg_match('/\A#[a-fA-F0-9]{6}\z/D',$background)||!in_array($mode,['day','night'],true))throw new InvalidArgumentException('Choose a supported background color and day/night appearance.');
+        foreach(['ambient'=>$ambient,'directional'=>$directional]as$label=>$value)if(!is_numeric($value)||!is_finite((float)$value)||(float)$value<0||(float)$value>4)throw new InvalidArgumentException('The '.$label.' light intensity must be between 0 and 4.');
+        foreach(['shadows','grid']as$key)if(!is_bool($appearance[$key]??null))throw new InvalidArgumentException('Shadow and grid settings must be true or false.');
+
+        $cameraJson=$this->decodeStoredObject((string)($map['camera_json']??'{}'),'camera');
+        $appearanceJson=$this->decodeStoredObject((string)($map['appearance_json']??'{}'),'appearance');
+        $cameraJson['viewer']=['position'=>array_map('floatval',$position),'target'=>array_map('floatval',$target),'fov'=>(float)$fov];
+        $appearanceJson['viewer']=['background'=>strtolower($background),'mode'=>$mode,'ambient'=>(float)$ambient,'directional'=>(float)$directional,'shadows'=>$appearance['shadows'],'grid'=>$appearance['grid']];
+
+        $this->db->transBegin();
+        try{
+            $this->db->table('project_maps')->where('id',$mapId)->update([
+                'camera_json'=>json_encode($cameraJson,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),
+                'appearance_json'=>json_encode($appearanceJson,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),
+                'updated_by'=>$actor,'updated_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $this->writeSnapshot($mapId,$actor);
+            if(!$this->db->transStatus())throw new \RuntimeException('Viewer settings could not be saved.');
+            $this->db->transCommit();
+        }catch(\Throwable $error){$this->db->transRollback();throw$error;}
+    }
+
+    private function decodeViewerJson($value,string $label): array
+    {
+        if(!is_string($value)||strlen($value)>8192)throw new InvalidArgumentException('Viewer '.$label.' settings are missing or too large.');
+        try{$decoded=json_decode($value,true,8,JSON_THROW_ON_ERROR);}catch(\JsonException $error){throw new InvalidArgumentException('Viewer '.$label.' settings contain invalid JSON.',0,$error);}
+        if(!is_array($decoded))throw new InvalidArgumentException('Viewer '.$label.' settings must be a JSON object.');
+        return $decoded;
+    }
+
+    private function decodeStoredObject(string $value,string $label): array
+    {
+        if(trim($value)==='')return[];
+        try{$decoded=json_decode($value,true,32,JSON_THROW_ON_ERROR);}catch(\JsonException $error){throw new DomainException('Existing '.$label.' settings are invalid JSON; nothing was changed.',0,$error);}
+        if(!is_array($decoded))throw new DomainException('Existing '.$label.' settings are not a JSON object; nothing was changed.');
+        return $decoded;
+    }
+
     public function floors(int $mapId,bool $includeArchived=true): array
     {
         $query=$this->db->table('project_map_floors')->where('map_id',$mapId)->orderBy('display_order')->orderBy('id');
@@ -127,11 +180,13 @@ final class ProjectMapLabService
             ['label'=>'Existing SMP project selected','state'=>'ready','detail'=>$map['project_name']],
             ['label'=>'PDF floor plan uploaded','state'=>in_array('floor_plan',$roles,true)?'ready':'missing','detail'=>in_array('floor_plan',$roles,true)?'A validated floor plan PDF is stored privately.':'Upload the approved floor plan PDF.'],
             ['label'=>'Architectural reference images uploaded','state'=>array_intersect($roles,['architectural_render','reference_image'])?'ready':'missing','detail'=>array_intersect($roles,['architectural_render','reference_image'])?'Validated image assets are stored privately.':'Upload one or more approved reference renders.'],
-            ['label'=>'GLB model uploaded','state'=>in_array('realistic_model',$roles,true)?'ready':'pending','detail'=>in_array('realistic_model',$roles,true)?'A self-contained GLB has passed structural checks.':'Model upload is pending. No viewer is enabled in this phase.'],
+            ['label'=>'GLB model uploaded','state'=>in_array('realistic_model',$roles,true)?'ready':'pending','detail'=>in_array('realistic_model',$roles,true)?'A self-contained GLB has passed structural checks.':'Model upload is pending.'],
+            ['label'=>'Interactive viewer implemented','state'=>'ready','detail'=>'The private draft viewer supports GLB revision selection, inspection and camera controls.'],
+            ['label'=>'Validated GLB revision available','state'=>in_array('realistic_model',$roles,true)?'ready':'pending','detail'=>in_array('realistic_model',$roles,true)?'At least one active GLB revision is available to the private viewer.':'Upload a self-contained GLB revision; the demonstration fixture is not attached to this map.'],
+            ['label'=>'Model loaded in browser','state'=>'pending','detail'=>'Browser load status is session-local and is shown inside the Viewer tab; it is not saved as map readiness.'],
             ['label'=>'Floor configuration present','state'=>$floors?'ready':'pending','detail'=>$floors?count($floors).' active floor(s) configured.':'Add generic floor labels when available.'],
             ['label'=>'ERP property mapping','state'=>'pending','detail'=>'Mapping validation is reserved for a later phase; no live inventory was fetched.'],
-            ['label'=>'3D viewer','state'=>'pending','detail'=>'Viewer implementation is reserved for a later phase.'],
-            ['label'=>'Publication','state'=>'unavailable','detail'=>'Publishing and public asset delivery are disabled in Phase 2.'],
+            ['label'=>'Publication','state'=>'unavailable','detail'=>'Public map access and public asset delivery remain disabled.'],
         ];
     }
 

@@ -38,6 +38,9 @@ $routes->group('admin', ['namespace'=>'App\Controllers\Admin'], static function 
     $routes->post('project-map-lab/maps', 'ProjectMapLab::store');
     $routes->get('project-map-lab/maps/(:num)', 'ProjectMapLab::show/$1');
     $routes->post('project-map-lab/maps/(:num)/configuration', 'ProjectMapLab::update/$1');
+    $routes->get('project-map-lab/maps/(:num)/viewer', 'ProjectMapLab::viewer/$1');
+    $routes->get('project-map-lab/maps/(:num)/viewer/models/(:num)', 'ProjectMapLab::viewerModel/$1/$2');
+    $routes->post('project-map-lab/maps/(:num)/viewer/settings', 'ProjectMapLab::saveViewerSettings/$1');
     $routes->get('project-map-lab/maps/(:num)/assets', 'ProjectMapLab::assets/$1');
     $routes->post('project-map-lab/maps/(:num)/assets', 'ProjectMapLab::upload/$1');
     $routes->get('project-map-lab/maps/(:num)/floors', 'ProjectMapLab::floors/$1');

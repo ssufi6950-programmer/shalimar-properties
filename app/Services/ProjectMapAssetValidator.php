@@ -89,6 +89,7 @@ final class ProjectMapAssetValidator
                 $offset+=$length;$chunkIndex++;
             }
             if ($offset!==$fileSize || !$hasJson || $chunkIndex<1) throw new InvalidArgumentException('The GLB chunk layout is incomplete.');
+            (new ProjectMapGlbPolicy($this->settings))->inspectFile($path,$fileSize);
         } catch (\JsonException $error) {
             throw new InvalidArgumentException('The GLB JSON metadata is malformed.',0,$error);
         } finally { fclose($handle); }

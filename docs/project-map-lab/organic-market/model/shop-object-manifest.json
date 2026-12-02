@@ -1,0 +1,435 @@
+{
+  "project": "Organic Market, Shalimar Smart City",
+  "model_status": "Phase 4 draft; approximate visual reconstruction, not a measured survey or construction model",
+  "units": "Blender meters; nominal 1 Blender unit = 1 meter",
+  "floors": [
+    {
+      "code": "GF",
+      "name": "Ground Floor",
+      "shop_count": 23
+    },
+    {
+      "code": "FF",
+      "name": "First Floor",
+      "shop_count": 23
+    }
+  ],
+  "selectable_object_count": 46,
+  "shops": [
+    {
+      "shop_id": "G-01",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-01",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-02",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-02",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-03",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-03",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-04",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-04",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-05",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-05",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-06",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-06",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-07",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-07",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-08",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-08",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-09",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-09",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-10",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-10",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-11",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-11",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-12",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-12",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-13",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-13",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-14",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-14",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-15",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-15",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-16",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-16",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-17",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-17",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-18",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-18",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-19",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-19",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-20",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-20",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-21",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-21",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-22",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-22",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "G-23",
+      "floor_code": "GF",
+      "floor_name": "Ground Floor",
+      "object_name": "SHOP_G-23",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-01",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-01",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-02",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-02",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-03",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-03",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-04",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-04",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-05",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-05",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-06",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-06",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-07",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-07",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-08",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-08",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-09",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-09",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-10",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-10",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-11",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-11",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-12",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-12",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-13",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-13",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-14",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-14",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-15",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-15",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-16",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-16",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-17",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-17",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-18",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-18",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-19",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-19",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-20",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-20",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-21",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-21",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-22",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-22",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    },
+    {
+      "shop_id": "F-23",
+      "floor_code": "FF",
+      "floor_name": "First Floor",
+      "object_name": "SHOP_F-23",
+      "typical_plan_frontage_ft": 15.5,
+      "typical_plan_depth_ft": 25.0,
+      "dimensions_status": "nominal plan label; verify unit schedule association before engineering use"
+    }
+  ],
+  "shop_id_note": "IDs follow the plan labels G-01..G-23 and F-01..F-23. IDs are stable within this generated asset. They do not assert an ERP property relationship or that a physical space is separately saleable."
+}

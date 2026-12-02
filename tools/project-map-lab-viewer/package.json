@@ -1,0 +1,17 @@
+{
+  "name": "@shalimar/project-map-lab-viewer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Isolated build tooling for the private SMP Project Map Lab viewer.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test:browser": "node scripts/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.58.2"
+  }
+}

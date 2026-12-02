@@ -26,6 +26,9 @@ class AdminPermission implements FilterInterface
             if ($method === 'GET' && $tail === 'maps/new') return 'project_map_lab.create';
             if ($method === 'POST' && $tail === 'maps') return 'project_map_lab.create';
             if ($method === 'GET' && preg_match('~^maps/[1-9][0-9]*(?:/(?:assets|floors|readiness|versions))?$~D', $tail)) return 'project_map_lab.view';
+            if ($method === 'GET' && preg_match('~^maps/[1-9][0-9]*/viewer$~D', $tail)) return 'project_map_lab.view';
+            if ($method === 'GET' && preg_match('~^maps/[1-9][0-9]*/viewer/models/[1-9][0-9]*$~D', $tail)) return 'project_map_lab.manage_assets';
+            if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/viewer/settings$~D', $tail)) return 'project_map_lab.edit';
             if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/configuration$~D', $tail)) return 'project_map_lab.edit';
             if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/assets$~D', $tail)) return 'project_map_lab.manage_assets';
             if ($method === 'POST' && preg_match('~^maps/[1-9][0-9]*/assets/[1-9][0-9]*/archive$~D', $tail)) return 'project_map_lab.manage_assets';

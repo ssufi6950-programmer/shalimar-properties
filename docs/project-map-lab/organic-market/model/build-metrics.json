@@ -1,0 +1,22 @@
+{
+  "blend_bytes": 842249,
+  "glb_bytes": 4452304,
+  "shop_objects": 46,
+  "floors": {
+    "GF": 23,
+    "FF": 23
+  },
+  "blender": "5.3.0",
+  "blender_mesh_object_count": 97,
+  "polygon_count": 45449,
+  "triangles_in_editable_blend": 73130,
+  "texture_bytes": 0,
+  "gltf_nodes": 97,
+  "gltf_meshes": 97,
+  "gltf_primitives": 445,
+  "estimated_draw_calls": 445,
+  "material_count": 26,
+  "triangle_count": 73130,
+  "embedded_image_count": 0,
+  "external_resource_uris": 0
+}

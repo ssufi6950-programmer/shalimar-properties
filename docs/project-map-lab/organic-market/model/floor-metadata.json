@@ -1,0 +1,26 @@
+{
+  "floors": [
+    {
+      "code": "GF",
+      "name": "Ground Floor",
+      "shop_count": 23
+    },
+    {
+      "code": "FF",
+      "name": "First Floor",
+      "shop_count": 23
+    }
+  ],
+  "gltf_extras_contract": {
+    "custom_property": "floorCode",
+    "codes": [
+      "GF",
+      "FF"
+    ],
+    "selectable_shop_properties": [
+      "shopId",
+      "selectable"
+    ]
+  },
+  "floor_isolation_note": "Every shop and every floor-specific common element has explicit floorCode metadata. Site landscaping and shared entrance context are intentionally untagged and remain visible."
+}

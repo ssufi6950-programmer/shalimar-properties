@@ -106,7 +106,19 @@ final class ProjectMapLab extends \App\Controllers\BaseController
         if(!$file){session()->setFlashdata('error','No file was received. Check PHP post_max_size and upload_max_filesize, then retry with a smaller file if needed.');return $this->redirectMap($id,'assets');}
         try{$assetId=$this->service()->uploadAsset($id,$file,$this->request->getPost(),(int)admin_user()['id']);session()->setFlashdata('success','Asset revision uploaded, validated and stored privately.');log_message('info','Project Map Lab asset uploaded: map_id={map_id} asset_id={asset_id} actor_id={actor}',['map_id'=>$id,'asset_id'=>$assetId,'actor'=>admin_user()['id']]);}
         catch(InvalidArgumentException|DomainException $error){session()->setFlashdata('error',$error->getMessage());}
-        catch(\Throwable $error){log_message('error','Project Map Lab upload failed: map_id={id} type={type}',['id'=>$id,'type'=>get_class($error)]);session()->setFlashdata('error','Asset upload failed safely. The original file was preserved if it had been committed. Check server upload limits and available private storage.');}
+        catch(\Throwable $error){
+            $diagnostic=preg_replace('~(?:[A-Za-z]:)?[\\\\/][^\\s:]+~','[path]',$error->getMessage())??'';
+            $diagnostic=preg_replace('/[\\x00-\\x1F\\x7F]+/u',' ',$diagnostic)??'';
+            $diagnostic=mb_substr(trim($diagnostic),0,500);
+            $receivedSize='unknown';try{$receivedSize=(string)$file->getSize();}catch(\Throwable $ignored){}
+            log_message('error','Project Map Lab upload failed: map_id={id} type={type} at {file}:{line}; message={message}; upload_error={upload_error}; received_bytes={received_bytes}; upload_max_filesize={upload_max}; post_max_size={post_max}; memory_limit={memory_limit}',[
+                'id'=>$id,'type'=>get_class($error),'file'=>basename($error->getFile()),'line'=>$error->getLine(),
+                'message'=>$diagnostic!==''?$diagnostic:'(empty)','upload_error'=>$file->getError(),
+                'received_bytes'=>$receivedSize,'upload_max'=>(string)ini_get('upload_max_filesize'),
+                'post_max'=>(string)ini_get('post_max_size'),'memory_limit'=>(string)ini_get('memory_limit'),
+            ]);
+            session()->setFlashdata('error','Asset upload failed safely. The original file was preserved if it had been committed. Check server upload limits and available private storage.');
+        }
         return $this->redirectMap($id,'assets');
     }
 
@@ -178,5 +190,55 @@ final class ProjectMapLab extends \App\Controllers\BaseController
         $this->requirePermission('view');
         try{$map=$this->mapOr404($id);return $this->render('versions',['map'=>$map,'versions'=>$this->service()->versions($id),'initialized'=>true]);}
         catch(PageNotFoundException $error){throw$error;}catch(\Throwable $error){log_message('error','Project Map Lab versions unavailable: map_id={id} type={type}',['id'=>$id,'type'=>get_class($error)]);return $this->render('error',['message'=>'Version records are unavailable. Confirm the manual SQL has been applied.']);}
+    }
+
+    public function viewer(int $id)
+    {
+        $this->requirePermission('view');
+        try{
+            $map=$this->mapOr404($id);
+            if(($map['status']??'')!=='draft')throw PageNotFoundException::forPageNotFound();
+            $canLoad=can('project_map_lab.manage_assets');$models=[];
+            if($canLoad)foreach($this->service()->viewerModels($id)as$asset){
+                $models[]=[
+                    'id'=>(int)$asset['id'],'revision'=>(int)$asset['revision'],'title'=>(string)$asset['title'],
+                    'fileSize'=>(int)$asset['file_size'],'sha256'=>(string)$asset['sha256'],
+                    'url'=>site_url('admin/project-map-lab/maps/'.$id.'/viewer/models/'.$asset['id']),
+                ];
+            }
+            $floors=array_map(static fn(array $floor):array=>['id'=>(int)$floor['id'],'name'=>(string)$floor['name'],'code'=>(string)$floor['code']],$this->service()->floors($id,false));
+            $cameraStored=json_decode((string)($map['camera_json']??'{}'),true);$appearanceStored=json_decode((string)($map['appearance_json']??'{}'),true);
+            $camera=is_array($cameraStored)&&is_array($cameraStored['viewer']??null)?$cameraStored['viewer']:[];
+            $appearance=is_array($appearanceStored)&&is_array($appearanceStored['viewer']??null)?$appearanceStored['viewer']:[];
+            $selected=filter_var($this->request->getGet('asset'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            return $this->render('viewer',[
+                'map'=>$map,'models'=>$models,'floors'=>$floors,'canLoad'=>$canLoad,'selectedAssetId'=>$selected?:null,
+                'cameraSettings'=>$camera,'appearanceSettings'=>$appearance,'initialized'=>true,
+            ]);
+        }catch(PageNotFoundException $error){throw$error;}
+        catch(\Throwable $error){log_message('error','Project Map Lab viewer unavailable: map_id={id} type={type}',['id'=>$id,'type'=>get_class($error)]);return $this->render('error',['message'=>'The private draft viewer is unavailable. Confirm the Map Lab schema and asset storage configuration.']);}
+    }
+
+    public function viewerModel(int $mapId,int $assetId)
+    {
+        $this->requirePermission('manage_assets');$map=$this->mapOr404($mapId);
+        if(($map['status']??'')!=='draft')throw PageNotFoundException::forPageNotFound();
+        $asset=$this->service()->authorizedAsset($assetId,$mapId);
+        if(!$asset||$asset['archived_at']!==null||$asset['asset_type']!=='glb'||$asset['asset_role']!=='realistic_model')throw PageNotFoundException::forPageNotFound();
+        $path=$this->service()->assetPath($asset);$settings=config('ProjectMapLab');
+        if(!$path||(int)$asset['file_size']<20||(int)$asset['file_size']>$settings->glbMaxBytes||filesize($path)!==(int)$asset['file_size']||!hash_equals((string)$asset['sha256'],(string)hash_file('sha256',$path)))throw PageNotFoundException::forPageNotFound();
+        try{(new \App\Services\ProjectMapGlbPolicy($settings))->inspectFile($path,(int)$asset['file_size']);}
+        catch(InvalidArgumentException $error){log_message('error','Project Map Lab rejected stored GLB: map_id={map_id} asset_id={asset_id} reason={reason}',['map_id'=>$mapId,'asset_id'=>$assetId,'reason'=>$error->getMessage()]);throw PageNotFoundException::forPageNotFound();}
+        $response=$this->response->download($path,null);
+        return $response->setFileName('private-model.glb')->setHeader('Content-Disposition','attachment; filename="private-model.glb"')->setHeader('Cache-Control','no-store, private')->setHeader('X-Content-Type-Options','nosniff')->setHeader('Content-Security-Policy',"default-src 'none'; sandbox")->setContentType('model/gltf-binary');
+    }
+
+    public function saveViewerSettings(int $id)
+    {
+        $this->requirePermission('edit');$map=$this->mapOr404($id);
+        try{$this->service()->saveViewerSettings($id,$this->request->getPost(),(int)admin_user()['id']);session()->setFlashdata('success','Viewer camera and appearance settings saved to a new draft version.');}
+        catch(InvalidArgumentException|DomainException $error){session()->setFlashdata('error',$error->getMessage());}
+        catch(\Throwable $error){log_message('error','Project Map Lab viewer settings failed: map_id={id} type={type}',['id'=>$id,'type'=>get_class($error)]);session()->setFlashdata('error','Viewer settings could not be saved. No unrelated map configuration was changed.');}
+        return $this->redirectMap($id,'viewer');
     }
 }

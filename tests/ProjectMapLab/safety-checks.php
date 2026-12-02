@@ -42,13 +42,16 @@ try {
     $check(AdminPermission::permissionFor('admin/project-map-lab/maps/new','GET')==='project_map_lab.create','create page requires create permission');
     $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/assets/9/download','GET')==='project_map_lab.manage_assets','private asset download requires asset permission');
     $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/assets/9/archive','POST')==='project_map_lab.manage_assets','asset archive is permission-gated');
+    $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/viewer','GET')==='project_map_lab.view','private viewer page requires view permission');
+    $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/viewer/models/9','GET')==='project_map_lab.manage_assets','private GLB delivery requires asset permission');
+    $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/viewer/settings','POST')==='project_map_lab.edit','viewer settings save requires edit permission');
     $check(AdminPermission::permissionFor('admin/project-map-lab/maps/4/floors','POST')==='project_map_lab.manage_floors','floor changes are permission-gated');
     $filters=(new ReflectionClass(Config\Filters::class))->newInstanceWithoutConstructor();
     $check(in_array('admin/*',$filters->filters['csrf']['before'],true),'Admin state-changing routes retain the existing CSRF filter');
     $service=(new ReflectionClass(ProjectMapLabService::class))->newInstanceWithoutConstructor();
     $mapInput=(new ReflectionClass(ProjectMapLabService::class))->getMethod('mapInput');
     $mapInput->setAccessible(true);
-    $validMap=$mapInput->invoke($service,['project_slug'=>'existing-smp-project','title'=>'Draft Map','map_type'=>'2d','default_view'=>'overview']);
+    $validMap=$mapInput->invoke($service,['project_slug'=>'existing-smp-project','title'=>'Draft Map','map_type'=>'2d','default_view'=>'overview','scope_type'=>'sector','erp_source_id'=>1,'erp_head_id'=>1]);
     $check($validMap['project_slug']==='existing-smp-project','map configuration retains the selected existing project identity');
     try{$mapInput->invoke($service,['project_slug'=>'','title'=>'Draft Map']);throw new RuntimeException('An empty project identity was accepted.');}catch(ReflectionException $error){throw $error;}catch(Throwable $error){if($error instanceof RuntimeException&&$error->getMessage()==='An empty project identity was accepted.')throw $error;echo "PASS: empty project identity rejected\n";}
     $webRoot=sys_get_temp_dir().DIRECTORY_SEPARATOR.'pml-webroot-'.bin2hex(random_bytes(5));

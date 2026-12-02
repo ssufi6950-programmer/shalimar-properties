@@ -11,6 +11,13 @@ final class ProjectMapLab extends BaseConfig
     public int $glbMaxBytes = 104857600;
     public int $imageMaxPixels = 20000000;
     public int $glbJsonMaxBytes = 4194304;
+    public int $glbMaxNodes = 3000;
+    public int $glbMaxMeshes = 1500;
+    public int $glbMaxAccessors = 10000;
+    public int $glbMaxVertices = 5000000;
+    public int $glbMaxTextureBytes = 52428800;
+    public int $glbMaxTexturePixels = 64000000;
+    public int $glbMaxSingleTexturePixels = 16000000;
     public string $storagePath = '';
 
     public function __construct()
@@ -21,6 +28,13 @@ final class ProjectMapLab extends BaseConfig
         $this->glbMaxBytes = $this->configuredLimit('projectMapLab.glbMaxBytes', $this->glbMaxBytes, 1024, 524288000);
         $this->imageMaxPixels = $this->configuredLimit('projectMapLab.imageMaxPixels', $this->imageMaxPixels, 100000, 100000000);
         $this->glbJsonMaxBytes = $this->configuredLimit('projectMapLab.glbJsonMaxBytes', $this->glbJsonMaxBytes, 1024, 16777216);
+        $this->glbMaxNodes = $this->configuredLimit('projectMapLab.glbMaxNodes', $this->glbMaxNodes, 1, 20000);
+        $this->glbMaxMeshes = $this->configuredLimit('projectMapLab.glbMaxMeshes', $this->glbMaxMeshes, 1, 10000);
+        $this->glbMaxAccessors = $this->configuredLimit('projectMapLab.glbMaxAccessors', $this->glbMaxAccessors, 1, 100000);
+        $this->glbMaxVertices = $this->configuredLimit('projectMapLab.glbMaxVertices', $this->glbMaxVertices, 1000, 20000000);
+        $this->glbMaxTextureBytes = $this->configuredLimit('projectMapLab.glbMaxTextureBytes', $this->glbMaxTextureBytes, 1024, 104857600);
+        $this->glbMaxTexturePixels = $this->configuredLimit('projectMapLab.glbMaxTexturePixels', $this->glbMaxTexturePixels, 100000, 256000000);
+        $this->glbMaxSingleTexturePixels = $this->configuredLimit('projectMapLab.glbMaxSingleTexturePixels', $this->glbMaxSingleTexturePixels, 100000, 64000000);
         $this->storagePath = trim((string) env('projectMapLab.storagePath', ''));
     }
 
