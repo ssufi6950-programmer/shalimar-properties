@@ -60,13 +60,6 @@ $fieldPrefix = $isDealer ? 'dealer' : 'agency';
 }
 </style>
 <main id="agency-main" class="agency-auth-wrap">
-    <nav class="portal-login-tabs" aria-label="Portal login">
-        <?php foreach (['agency' => 'Agency Login', 'dealer' => 'Dealer Login'] as $portal => $label): ?>
-            <a href="<?= site_url($portal . '/login') ?>" <?= $loginPortal === $portal ? 'aria-current="page"' : '' ?>>
-                <?= $label ?>
-            </a>
-        <?php endforeach ?>
-    </nav>
     <section class="agency-auth-panel">
         <img class="agency-login-logo" src="<?= base_url('assets/customer/images/sp-logo.svg') ?>" alt="Shalimar Properties">
         <span class="agency-kicker"><?= $isDealer ? 'DEALER PORTAL' : 'AUTHORIZED AGENCY PORTAL' ?></span>

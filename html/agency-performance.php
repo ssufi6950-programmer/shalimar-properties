@@ -2,581 +2,135 @@
 declare(strict_types=1);
 require_once __DIR__.'/includes/bootstrap.php';
 
-$store=\App\Libraries\PortalCatalogStore::connect();
+use App\Libraries\PortalCatalogStore;
+use App\Services\AgencyPerformanceAnalytics;
+use App\Services\ErpAgencyPerformanceApi;
+
+$store=PortalCatalogStore::connect();
 $mappings=$store->publicAgencyPerformanceDirectory();
-$agencyOptions=[];
-foreach($mappings as$row){$id=(int)$row['portal_agency_id'];$agencyOptions[$id]=['id'=>$id,'name'=>(string)$row['agency_name']];}
-uasort($agencyOptions,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
-$top=$_GET['top']??'5';
-if(!is_string($top)||!in_array($top,['all','5','10','15'],true))$top='5';
-$pkt=new DateTimeZone('Asia/Karachi');
-$today=new DateTimeImmutable('today',$pkt);
-$thisMonthFrom=$today->modify('first day of this month');
-$periodPresets=[
-    'this_month'=>['This month',$thisMonthFrom,$today],
-    'last_30'=>['Last 30 days',$today->modify('-29 days'),$today],
-    'last_month'=>['Last month',$thisMonthFrom->modify('-1 month'),$thisMonthFrom->modify('-1 day')],
-    'this_year'=>['This year',$today->setDate((int)$today->format('Y'),1,1),$today],
-];
-$range=$_GET['range']??'this_month';if(!is_string($range)||(!isset($periodPresets[$range])&&$range!=='custom'))$range='this_month';
-$dateFrom=$periodPresets['this_month'][1];$dateTo=$periodPresets['this_month'][2];$periodLabel='This month';
-if(isset($periodPresets[$range])){[$periodLabel,$dateFrom,$dateTo]=$periodPresets[$range];}
-elseif($range==='custom'){
-    $fromRaw=$_GET['date_from']??'';$toRaw=$_GET['date_to']??'';
-    $parseDate=static function($value)use($pkt):?DateTimeImmutable{if(!is_string($value)||!preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/D',$value))return null;$date=DateTimeImmutable::createFromFormat('!Y-m-d',$value,$pkt);return $date&&$date->format('Y-m-d')===$value?$date:null;};
-    $customFrom=$parseDate($fromRaw);$customTo=$parseDate($toRaw);
-    if($customFrom&&$customTo&&$customFrom<=$customTo&&$customTo<=$today&&$customFrom>=$today->modify('-2 years')){$dateFrom=$customFrom;$dateTo=$customTo;$periodLabel='Custom range';}
-    else{$range='this_month';}
+$directory=[];
+foreach($store->publicAgencyDirectory() as $agency){
+    $id=(int)($agency['id']??$agency['portal_agency_id']??0);
+    if($id>0)$directory[$id]=['id'=>$id,'name'=>(string)($agency['name']??$agency['agency_name']??''),'logo'=>(string)($agency['logo_url']??$agency['logo']??'')];
 }
-$dateFromValue=$dateFrom->format('Y-m-d');$dateToValue=$dateTo->format('Y-m-d');
-$periodDisplay=$dateFrom->format('d M Y').' – '.$dateTo->format('d M Y');
-$totalsByAgency=[];foreach($agencyOptions as$id=>$row)$totalsByAgency[$id]=['name'=>$row['name'],'sales'=>0,'rentals'=>0];
-$sourceGroups=[];
-foreach($mappings as$row)$sourceGroups[$row['code']][]=$row;
-$failedSources=[];$succeededSources=[];
-foreach($sourceGroups as$code=>$rows){
-    $source=$rows[0];$erpIds=array_values(array_unique(array_map(static fn($row)=>(string)$row['erp_agency_id'],$rows)));
-    try{
-        $summary=(new \App\Services\ErpAgencyPerformanceApi())->summaries($source,$erpIds,'all',$dateFromValue,$dateToValue);$succeededSources[]=$code;
-        foreach($rows as$row){$portalId=(int)$row['portal_agency_id'];$erpId=(string)$row['erp_agency_id'];if(!isset($totalsByAgency[$portalId],$summary[$erpId]))throw new \RuntimeException('ERP performance response omitted a mapped agency.');
-            if($summary[$erpId]['sales_bookings']!==null)$totalsByAgency[$portalId]['sales']+=$summary[$erpId]['sales_bookings'];
-            if($summary[$erpId]['rentals']!==null)$totalsByAgency[$portalId]['rentals']+=$summary[$erpId]['rentals'];
-        }
-    }catch(\Throwable$error){
-        error_log('[Public agency performance] source='.preg_replace('/[^A-Z0-9_-]/','',(string)$code).' unavailable type='.get_class($error).' reason='.preg_replace('/[^A-Za-z0-9 .:_-]/','',substr($error->getMessage(),0,180)));
-        $failedSources[]=$code;
+$options=[];
+foreach($mappings as $mapping){$id=(int)$mapping['portal_agency_id'];$options[$id]=$directory[$id]??['id'=>$id,'name'=>(string)$mapping['agency_name'],'logo'=>''];}
+uasort($options,static fn($a,$b)=>strnatcasecmp($a['name'],$b['name'])?:($a['id']<=>$b['id']));
+$top=$_GET['top']??'5';if(!is_string($top)||!in_array($top,['5','10','15','all'],true))$top='5';
+$range=$_GET['range']??'this_month';if(!is_string($range)||!in_array($range,['this_month','last_month'],true))$range='this_month';
+$pkt=new DateTimeZone('Asia/Karachi');$today=new DateTimeImmutable('today',$pkt);$monthStart=$today->modify('first day of this month');
+if($range==='this_month'){
+    $from=$monthStart;$to=$today;$periodLabel='This Month';
+    $priorMonthStart=$monthStart->modify('-1 month');
+    $priorTo=$priorMonthStart->modify('+'.((int)$today->format('j')-1).' days');
+    $priorMonthEnd=$priorMonthStart->modify('last day of this month');if($priorTo>$priorMonthEnd)$priorTo=$priorMonthEnd;
+    $priorFrom=$priorMonthStart;
+}else{
+    $from=$monthStart->modify('-1 month');$to=$monthStart->modify('-1 day');$periodLabel='Last Month';
+    $priorFrom=$from->modify('-1 month');$priorTo=$from->modify('-1 day');
+}
+$fmtRange=static fn(DateTimeImmutable $a,DateTimeImmutable $b):string=>$a->format('d M Y').' - '. $b->format('d M Y');
+$collect=static function(DateTimeImmutable $start,DateTimeImmutable $end,bool $daily)use($mappings,$options):array{
+    $groups=[];foreach($mappings as $row)$groups[(string)$row['code']][]=$row;
+    $reports=[];$failed=[];$api=new ErpAgencyPerformanceApi();$fromText=$start->format('Y-m-d');$toText=$end->format('Y-m-d');
+    foreach($groups as$code=>$rows){
+        $source=$rows[0];$ids=array_values(array_unique(array_map(static fn($row)=>(string)$row['erp_agency_id'],$rows)));
+        try{$reports[$code]=$api->summaries($source,$ids,'all',$fromText,$toText,$daily);}
+        catch(Throwable $error){$failed[]=$code;error_log('[Public agency performance] source='.preg_replace('/[^A-Z0-9_-]/','',(string)$code).' unavailable type='.get_class($error).' reason='.preg_replace('/[^A-Za-z0-9 .:_-]/','',substr($error->getMessage(),0,160)));}
     }
-}
-$ranking=array_values($totalsByAgency);
-usort($ranking,static fn($a,$b)=>($b['sales']+$b['rentals'])<=>($a['sales']+$a['rentals'])?:strnatcasecmp($a['name'],$b['name']));
-$topRows=$top==='all'?$ranking:array_slice($ranking,0,(int)$top);
-$grandSales=array_sum(array_column($ranking,'sales'));$grandRentals=array_sum(array_column($ranking,'rentals'));
-$grandActivities=$grandSales+$grandRentals;
-$chartMax=$topRows ? max(1, $topRows[0]['sales']+$topRows[0]['rentals']) : 1;
-$saleShare=$grandActivities ? 100 * $grandSales / $grandActivities : 0;
-
-$fragment = ($_GET['_report'] ?? '') === '1';
-$reportData = [
-    'range'=>$range, 'top'=>$top, 'dateFrom'=>$dateFromValue, 'dateTo'=>$dateToValue,
-    'periodLabel'=>$periodLabel, 'periodDisplay'=>$periodDisplay,
-    'available'=>!empty($succeededSources),
-    'chart'=>$topRows,
+    return AgencyPerformanceAnalytics::aggregate($options,$mappings,$reports,$failed,$fromText,$toText,$daily);
+};
+$dataset=$collect($from,$to,true);$previous=$collect($priorFrom,$priorTo,false);
+$complete=(bool)$dataset['complete'];$totals=AgencyPerformanceAnalytics::totals($dataset);$previousTotals=AgencyPerformanceAnalytics::totals($previous);
+$ranked=$dataset['rows'];
+if($complete){
+    usort($ranked,static fn($a,$b)=>($b['sales_worth_cents']<=>$a['sales_worth_cents'])?:strnatcasecmp($a['name'],$b['name'])?:($a['id']<=>$b['id']));
+}else{$ranked=[];}
+$rankedWithActivity=array_values(array_filter($ranked,static fn($r)=>$r['sales_worth_cents']>0||($r['sales']??0)>0));
+$top5=array_slice($rankedWithActivity,0,5);$top5Worth=array_sum(array_column($top5,'sales_worth_cents'));
+$selected=$top==='all'?$ranked:array_slice($ranked,0,(int)$top);
+$selectedWorth=array_sum(array_column($selected,'sales_worth_cents'));
+$selectedWorthLabel=$top==='all'?'All Agencies Worth':'Top '.$top.' Agencies Worth';
+$rentalRanked=$complete?$dataset['rows']:[];
+usort($rentalRanked,static fn($a,$b)=>((int)$b['rentals']<=>(int)$a['rentals'])?:strnatcasecmp($a['name'],$b['name'])?:($a['id']<=>$b['id']));
+$rentalRanked=array_values(array_filter($rentalRanked,static fn($r)=>(int)$r['rentals']>0));
+$rentalTop=$top==='all'?$rentalRanked:array_slice($rentalRanked,0,(int)$top);
+$rentalDistribution=$top==='all'?array_slice($rentalRanked,0,10):array_slice($rentalRanked,0,(int)$top);
+$rentalDistributionIds=array_fill_keys(array_column($rentalDistribution,'id'),true);$otherRentalCount=0;
+foreach($rentalRanked as$row)if(!isset($rentalDistributionIds[$row['id']]))$otherRentalCount+=(int)$row['rentals'];
+if($otherRentalCount>0)$rentalDistribution[]=['id'=>0,'name'=>'Others','logo'=>'','sales_worth_cents'=>0,'sales'=>null,'rentals'=>$otherRentalCount];
+$worthAvailable=$complete;$salesCountAvailable=$complete&&$dataset['sales_count_available'];$rentalAvailable=$complete;
+$averageCents=$salesCountAvailable&&$totals['sales']>0?(int)round($totals['sales_worth_cents']/$totals['sales']):null;
+$previousAverage=$previous['complete']&&$previous['sales_count_available']&&($previousTotals['sales']??0)>0?(int)round($previousTotals['sales_worth_cents']/$previousTotals['sales']):null;
+$leading=$rankedWithActivity[0]??null;
+$periodComparisons=[
+    'worth'=>AgencyPerformanceAnalytics::change($worthAvailable?$totals['sales_worth_cents']:null,$previous['complete']?$previousTotals['sales_worth_cents']:null),
+    'sales'=>AgencyPerformanceAnalytics::change($salesCountAvailable?$totals['sales']:null,$previous['complete']&&$previous['sales_count_available']?$previousTotals['sales']:null),
+    'rentals'=>AgencyPerformanceAnalytics::change($rentalAvailable?$totals['rentals']:null,$previous['complete']?$previousTotals['rentals']:null),
+    'average'=>AgencyPerformanceAnalytics::change($averageCents,$previousAverage),
 ];
-if ($fragment) {
-    header('Content-Type: text/html; charset=UTF-8');
-    header('Cache-Control: no-store');
-}
-if (!$fragment):
-$active='agency-performance';$pageTitle='Agency Performance - Shalimar Properties';
-$heroPhoto='ssc-business-bay';
-$metaDesc='Compare verified sales and rental activity for authorized Shalimar Properties agencies.';
-require __DIR__.'/includes/header.php';
+$comparisonHtml=static function(?float $value):string{
+    if($value===null)return '<span class="ap-compare">Comparison unavailable</span>';
+    $class=$value>0?'up':($value<0?'down':'');$arrow=$value>0?'+ ':($value<0?'- ':'');
+    return '<span class="ap-compare '.$class.'">'.$arrow.number_format(abs($value),1).'% vs prior period</span>';
+};
+$distribution=$top==='all'?array_slice($rankedWithActivity,0,10):array_slice($rankedWithActivity,0,(int)$top);
+$distributionIds=array_fill_keys(array_column($distribution,'id'),true);$otherWorth=0;
+foreach($rankedWithActivity as$row)if(!isset($distributionIds[$row['id']]))$otherWorth=AgencyPerformanceAnalytics::add($otherWorth,(int)$row['sales_worth_cents']);
+if($otherWorth>0)$distribution[]=['id'=>0,'name'=>'Others','logo'=>'','sales_worth_cents'=>$otherWorth,'sales'=>$salesCountAvailable?null:null,'rentals'=>0];
+$reportData=[
+    'range'=>$range,'top'=>$top,'periodLabel'=>$periodLabel,'periodDisplay'=>$fmtRange($from,$to),
+    'available'=>!empty($dataset['successful_sources']),'complete'=>$complete,'salesWorthAvailable'=>$worthAvailable,
+    'salesCountAvailable'=>$salesCountAvailable,'rentalCountsAvailable'=>$rentalAvailable,'dailyAvailable'=>$dataset['daily_available'],
+    'sales'=>$totals['sales'],'sales_worth_cents'=>$totals['sales_worth_cents'],'rentals'=>$totals['rentals'],
+    'leading'=>$leading,'selected_worth_cents'=>$selectedWorth,'selected_worth_label'=>$selectedWorthLabel,'selected_worth_share'=>$worthAvailable&&$totals['sales_worth_cents']>0?($selectedWorth/$totals['sales_worth_cents']*100):null,
+    'average_cents'=>$averageCents,'comparisons'=>$periodComparisons,'previous_complete'=>$previous['complete'],
+    'successful_sources'=>$dataset['successful_sources'],'failed_sources'=>$dataset['failed_sources'],'last_refresh'=>$dataset['last_refresh'],
+    'rows'=>$selected,'ranking_complete'=>$complete,'rental_rows'=>$rentalDistribution,'distribution'=>$distribution,
+    'daily'=>$dataset['daily_available']?$dataset['daily']:[],
+];
+$fragment=($_GET['_report']??'')==='1';if($fragment){header('Content-Type: text/html; charset=UTF-8');header('Cache-Control: no-store');}
+if(!$fragment){$active='agency-performance';$pageTitle='Agency Performance - Shalimar Properties';$heroPhoto='ssc-business-bay';$metaDesc='Verified agency-attributed sales worth and rental activity.';require __DIR__.'/includes/header.php';}
 ?>
+<?php if(!$fragment): ?>
 <style>
-.agency-performance-page {
-  --ap-ink:#132b22;
-  --ap-muted:#50655b;
-  --ap-green:#176449;
-  --ap-gold:#bc812c;
-  --ap-line:#dde8e0;
-  --ap-surface:#f2f6f2;
-  color:var(--ap-ink);
-  background:var(--ap-surface);
-}
-.ap-hero {
-  position:relative;
-  overflow:hidden;
-  padding:calc(var(--hdr,80px) + 44px) 0 78px;
-  color:#fff;
-  background:var(--hero-img) center/cover no-repeat,#0c3025;
-}
-.ap-hero::after {
-  content:"";
-  position:absolute;
-  inset:0;
-  pointer-events:none;
-  background:
-    linear-gradient(100deg,rgba(7,13,10,.88) 0%,rgba(14,75,49,.66) 55%,rgba(7,13,10,.4) 100%),
-    repeating-linear-gradient(110deg,transparent 0 42px,#b9d9bd1e 43px,transparent 44px 85px);
-}
-.ap-hero-inner {position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;gap:28px}
-.ap-hero h1 {margin:10px 0 0;color:inherit;font-size:clamp(34px,4.4vw,58px);line-height:1.08;letter-spacing:-.04em}
-.ap-hero p {margin:0;color:#d6e7dd;font-size:clamp(.95rem,2vw,1.08rem)}
-.ap-crumbs {display:flex;align-items:center;gap:12px;font-size:.83rem;color:#d6e7dd}
-.ap-crumbs a {color:inherit}
-.ap-hero-period {flex:none;border-left:1px solid #a8d3bb65;padding-left:18px;white-space:nowrap}
-.ap-hero-period span,.ap-hero-period time {display:block;font-size:.8rem;color:#c8ddd0}
-.ap-hero-period strong {display:block;margin:3px 0;font-size:1.15rem;color:#fff}
-.ap-body {position:relative;margin-top:-32px;padding-bottom:64px}
-.ap-controls {position:relative;z-index:2;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px;background:#fff;border:1px solid var(--ap-line);border-radius:15px;box-shadow:0 8px 25px #122c2010}
-.ap-control-label {display:block;margin:0 0 6px;padding:0;color:var(--ap-ink);font-size:.8rem;font-weight:700}
-.ap-date-picker {position:relative;flex:0 1 310px}
-.ap-date-trigger {display:flex;min-height:48px;align-items:center;gap:12px;width:100%;padding:5px 12px;text-align:left;background:#fff;color:var(--ap-ink);border:1px solid #cadacf;border-radius:9px;cursor:pointer}
-.ap-date-trigger>i {color:var(--ap-green)}
-.ap-date-trigger>i:last-child {margin-left:auto;font-size:.75rem}
-#apDateText strong,#apDateText small {display:block}
-#apDateText small {color:var(--ap-muted);font-size:.72rem}
-.ap-date-menu {position:absolute;top:calc(100% + 8px);left:0;width:min(440px,calc(100vw - 44px));border:1px solid var(--ap-line);border-radius:12px;background:#fff;box-shadow:0 14px 30px #182d2630;overflow:hidden}
-.ap-date-head {display:flex;justify-content:space-between;padding:12px 13px;border-bottom:1px solid var(--ap-line)}
-.ap-date-head small,.ap-date-custom small {color:var(--ap-muted);font-size:.72rem}
-.ap-date-body {display:grid;grid-template-columns:minmax(100px,.95fr) minmax(140px,1.3fr)}
-.ap-date-presets,.ap-date-custom {display:grid;align-content:start;gap:5px;padding:10px}
-.ap-date-presets {background:#f1f6f2}
-.ap-date-presets button {border:1px solid transparent;background:transparent;color:var(--ap-ink);padding:8px;text-align:left;border-radius:7px;cursor:pointer}
-.ap-date-presets button:hover,.ap-date-presets button[aria-pressed="true"] {background:#e0efe5;border-color:#cfdfd4;color:var(--ap-green)}
-.ap-date-custom strong,.ap-date-custom label {font-size:.78rem}
-.ap-date-custom input {min-width:0;width:100%;padding:6px 8px;color:var(--ap-ink);background:#fff;border:1px solid #cadacf;border-radius:7px}
-.ap-rank-control {min-width:0;margin:0;padding:0;border:0}
-.ap-rank-options {display:flex;flex-wrap:wrap;padding:4px;background:#edf4ef;border:1px solid var(--ap-line);border-radius:9px}
-.ap-rank-options label {position:relative;cursor:pointer}
-.ap-rank-options input {position:absolute;width:1px;height:1px;opacity:0}
-.ap-rank-options span {display:block;padding:8px 12px;border-radius:6px;color:var(--ap-ink);font-size:.8rem;font-weight:650}
-.ap-rank-options input:checked+span {background:var(--ap-green);color:#fff}
-.ap-rank-options input:focus-visible+span {outline:2px solid var(--ap-green);outline-offset:2px}
-.ap-update-status {margin:10px 0 0;color:var(--ap-muted);font-size:.84rem}
-#apReport[aria-busy="true"] {opacity:.78}
-.ap-line-panel {grid-column:1/-1}
-.ap-line-box {position:relative;height:260px;margin-top:10px}
-.agency-performance-page .ap-split-charts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:24px}
-.ap-bar-box {position:relative;height:260px;margin-top:10px}
-@media(max-width:480px) {
-  .ap-controls {gap:12px;padding:13px}
-  .ap-date-picker {flex-basis:100%}
-  .ap-line-box {height:220px}
-  .ap-bar-box {height:220px}
-}
-.agency-performance-page .ap-kpis {padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}
-.ap-kpi,.ap-panel {min-width:0;background:#fff;border:1px solid var(--ap-line);border-radius:14px}
-.ap-kpi {display:grid;gap:4px;padding:16px 18px}
-.ap-kpi span,.ap-kpi small {color:var(--ap-muted);font-size:.8rem}
-.ap-kpi strong {font-size:clamp(1.45rem,4vw,2.25rem);line-height:1.15;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-.ap-kpi:first-child {background:#e4f1e8;border-color:#d4e9da}
-.agency-performance-page .ap-charts {padding:0;display:grid;grid-template-columns:minmax(0,1.85fr) minmax(250px,1fr);gap:16px;margin-bottom:24px}
-.ap-panel {padding:20px}
-.ap-panel h2,.ap-table-panel h2 {margin:0;font-size:1.2rem;line-height:1.3}
-.ap-panel p,.ap-table-panel p {margin:4px 0 0;color:var(--ap-muted);font-size:.83rem}
-.ap-chart-list {display:grid;align-content:start;gap:12px;max-height:400px;overflow:auto;list-style:none;margin:18px 0 0;padding:0 6px 0 0;scrollbar-color:#afd0bd transparent}
-.ap-chart-row {display:grid;grid-template-columns:minmax(105px,1.05fr) minmax(85px,1.4fr) 36px;align-items:center;gap:10px;min-height:23px;padding-bottom:8px;border-bottom:1px solid #eef3ef;font-size:.82rem}
-.ap-chart-row:last-child {border-bottom:0}
-.ap-chart-label {overflow-wrap:anywhere;line-height:1.25}
-.ap-chart-total {font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
-.ap-track {height:10px;display:flex;gap:0;overflow:hidden;border-radius:20px;background:#edf3ee}
-.ap-sale-fill,.ap-rent-fill {display:block;height:100%;flex:none}
-.ap-sale-fill {background:var(--ap-green)}
-.ap-rent-fill {background:var(--ap-gold)}
-.ap-legend {display:flex;gap:14px;flex-wrap:wrap;list-style:none;padding:0;margin:15px 0 0}
-.ap-legend li,.ap-mix-line {display:flex;align-items:center;gap:7px;color:var(--ap-muted);font-size:.8rem}
-.ap-swatch {display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ap-green);flex:none}
-.ap-swatch.rent {background:var(--ap-gold)}
-.ap-donut {display:grid;place-items:center;width:min(164px,75%);aspect-ratio:1;margin:18px auto 14px;border-radius:50%;background:conic-gradient(var(--ap-green) 0 var(--ap-share),var(--ap-gold) var(--ap-share) 100%)}
-.ap-donut.is-empty {background:#edf3ee}
-.ap-donut-center {display:grid;place-content:center;place-items:center;width:76%;aspect-ratio:1;background:#fff;border-radius:50%}
-.ap-donut-center strong {font-size:1.9rem;line-height:1.15}
-.ap-donut-center small {color:var(--ap-muted);font-size:.72rem}
-.ap-mix-line {justify-content:space-between;padding:9px 0;border-top:1px solid var(--ap-line)}
-.ap-mix-line span {display:flex;align-items:center;gap:7px}
-.ap-mix-line strong {color:var(--ap-ink)}
-.ap-status {margin:15px 0;color:var(--ap-muted);font-size:.82rem}
-.ap-alert {margin:17px 0;padding:12px 15px;border:1px solid #e4cc9e;border-radius:10px;color:#704d16;background:#fff8e9}
-.agency-performance-page .ap-table-panel {padding:0;overflow:hidden}
-.ap-table-head {padding:17px 20px}
-.ap-table-wrap {overflow-x:auto}
-.ap-rank-table {width:100%;min-width:520px;border-collapse:collapse;text-align:left}
-.ap-rank-table th,.ap-rank-table td {padding:11px 15px;border-top:1px solid var(--ap-line)}
-.ap-rank-table th {background:#edf4ef;color:#374e41;font-size:.76rem}
-.ap-rank-table td {font-size:.88rem}
-.ap-rank-table tbody tr:nth-child(even) {background:#f9fbf9}
-.ap-rank-table .num {text-align:right;font-variant-numeric:tabular-nums}
-.ap-rank-table tbody .num:last-child {font-weight:700;color:var(--ap-green)}
-.ap-rank-table th:first-child,.ap-rank-table td:first-child {width:55px;text-align:center}
-@media(max-width:750px) {
-  .ap-hero {padding-top:calc(var(--hdr,72px) + 30px);padding-bottom:62px}
-  .ap-hero-inner {display:grid;gap:18px}
-  .ap-hero-period {padding-left:12px}
-  .agency-performance-page .ap-charts {grid-template-columns:1fr}
-  .agency-performance-page .ap-split-charts {grid-template-columns:1fr}
-}
-@media(max-width:480px) {
-  .ap-body {padding-bottom:36px}
-  .agency-performance-page .ap-kpis {gap:6px}
-  .ap-kpi {padding:10px 8px}
-  .ap-kpi span,.ap-kpi small {font-size:.7rem}
-  .ap-panel {padding:14px}
-  .ap-rank-table {min-width:0}
-  .ap-rank-table th,.ap-rank-table td {padding:8px 6px;line-height:1.3}
-  .ap-rank-table th:first-child,.ap-rank-table td:first-child {width:auto}
-  .ap-rank-table th,.ap-rank-table td {font-size:.72rem}
-}
+.ap-page{--ap-green:#176449;--ap-gold:#bc812c;--ap-ink:#173126;--ap-muted:#64776d;--ap-line:#dfe9e2;color:var(--ap-ink);background:#f2f6f2;padding-bottom:58px}
+.ap-hero{position:relative;color:#fff;padding:calc(var(--hdr,80px) + 35px) 0 62px;background:var(--hero-img) center/cover no-repeat,#103c2c}.ap-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#071a12e8,#165d43aa,#071a12a0)}.ap-hero .wrap{position:relative;z-index:1;display:flex;align-items:end;justify-content:space-between;gap:20px}.ap-hero h1{margin:9px 0;font-size:clamp(32px,4vw,52px);color:#fff}.ap-hero p{margin:0;color:#d9e8df}.ap-date-stamp{text-align:right;color:#dcebe2;font-size:.8rem}.ap-date-stamp strong,.ap-date-stamp span{display:block}.ap-content{margin-top:-25px;position:relative;z-index:2}.ap-filters,.ap-card{background:#fff;border:1px solid var(--ap-line);border-radius:14px;box-shadow:0 5px 18px #1731260b}.ap-filters{padding:14px 18px;display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}.ap-label{display:block;font-size:.76rem;font-weight:700;margin:0 0 6px}.ap-period-options,.ap-top-options{display:flex;gap:5px;padding:4px;border-radius:9px;background:#eef4ef}.ap-period-options button,.ap-top-options button{border:0;background:transparent;border-radius:6px;color:var(--ap-ink);padding:8px 13px;font-weight:650;font-size:.82rem;cursor:pointer}.ap-period-options{width:min(100%,260px)}.ap-period-options button{box-sizing:border-box;flex:1 1 0;min-width:0;min-height:38px;text-align:center;line-height:1.2;white-space:nowrap}.ap-period-options button[aria-pressed=true],.ap-top-options button[aria-pressed=true],.ap-top-options button.is-selected{background:var(--ap-green);color:white}.ap-range-line{font-size:.76rem;color:var(--ap-muted);margin:8px 0 0}.ap-status{font-size:.82rem;color:var(--ap-muted);margin:10px 2px}.ap-alert{background:#fff4da;border:1px solid #ebd297;color:#654a1f;border-radius:9px;padding:11px 14px;font-size:.86rem}
+.ap-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:16px 0}.ap-kpi{min-width:0;background:#fff;border:1px solid var(--ap-line);border-radius:12px;padding:14px 13px;display:flex;flex-direction:column;gap:5px}.ap-kpi-label{font-size:.72rem;color:var(--ap-muted);font-weight:700}.ap-kpi-value{font-size:clamp(1.05rem,1.6vw,1.48rem);font-weight:800;line-height:1.2;color:var(--ap-green);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.ap-kpi small{color:var(--ap-muted);font-size:.7rem;line-height:1.4}.ap-kpi.rental .ap-kpi-value{color:var(--ap-gold)}.ap-compare.up{color:#21724d}.ap-compare.down{color:#a24335}.ap-grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(270px,1fr);gap:14px;margin:14px 0}.ap-card{padding:17px;min-width:0}.ap-card h2{font-size:1.08rem;margin:0 0 4px}.ap-sub{font-size:.77rem;color:var(--ap-muted);margin:0 0 13px}.ap-chart-box{height:320px;position:relative}.ap-donut-box{max-width:440px;margin:auto}.ap-donut-chart{height:220px;max-width:340px;margin:0 auto;position:relative}.ap-donut-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;padding:0 24px}.ap-donut-center strong{font-size:clamp(.72rem,1vw,.92rem);line-height:1.15;color:var(--ap-green);max-width:120px;overflow-wrap:anywhere}.ap-donut-center span{font-size:.64rem;line-height:1.15;color:var(--ap-muted);max-width:110px}.ap-donut-legend{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;padding:0;margin:10px 0 0;max-height:105px;overflow:auto}.ap-donut-legend li{display:flex;align-items:center;gap:5px;min-width:0;font-size:.65rem;color:var(--ap-muted)}.ap-donut-legend i{width:8px;height:8px;border-radius:50%;flex:none}.ap-donut-legend span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap-bars{list-style:none;padding:0;margin:0;max-height:345px;overflow:auto}.ap-bars li{display:grid;grid-template-columns:minmax(110px,1fr) minmax(90px,2fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #edf1ee}.ap-bar-name{font-size:.78rem;overflow-wrap:anywhere}.ap-bar-track{height:10px;border-radius:99px;background:#edf2ee;overflow:hidden}.ap-bar-fill{display:block;height:100%;background:var(--ap-green);border-radius:inherit}.ap-bar-value{font-size:.76rem;font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}.ap-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.72rem;color:var(--ap-muted);margin:0 0 9px}.ap-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ap-green);margin-right:5px}.ap-rental-dot{background:var(--ap-gold)}.ap-empty{padding:25px 10px;color:var(--ap-muted);text-align:center;font-size:.85rem}.ap-table-wrap{overflow:auto}.ap-table{width:100%;border-collapse:collapse;min-width:780px}.ap-table th,.ap-table td{border-bottom:1px solid #e9efeb;padding:10px 9px;text-align:left;font-size:.77rem}.ap-table th{color:#5c7065;background:#f7f9f7;font-size:.7rem}.ap-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.ap-agency{display:flex;gap:9px;align-items:center;min-width:190px}.ap-logo,.ap-initials{width:34px;height:34px;object-fit:contain;border-radius:8px;border:1px solid var(--ap-line);background:#fff;padding:2px;flex:none}.ap-initials{display:grid;place-items:center;background:#e8f1eb;color:var(--ap-green);font-size:.68rem;font-weight:800}.ap-initials[hidden]{display:none!important}.ap-agency-name{font-weight:700;overflow-wrap:anywhere}.ap-worth{color:var(--ap-green);font-weight:800}.ap-share{min-width:90px}.ap-share-track{height:5px;background:#edf2ee;border-radius:9px;overflow:hidden;margin-top:4px}.ap-share-track i{display:block;height:100%;background:var(--ap-green)}.ap-method{margin-top:14px;font-size:.73rem;color:var(--ap-muted);line-height:1.55}.ap-method summary{cursor:pointer;font-weight:700;color:var(--ap-ink)}.ap-freshness{margin-top:7px}.ap-loading{opacity:.55;pointer-events:none}
+@media(max-width:1100px){.ap-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ap-grid{grid-template-columns:minmax(0,1.4fr) minmax(250px,1fr)}}@media(max-width:760px){.ap-grid{grid-template-columns:1fr}.ap-chart-box{height:300px}.ap-donut-chart{height:220px}.ap-donut-legend{max-height:115px}.ap-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ap-hero .wrap{align-items:start;flex-direction:column}.ap-date-stamp{text-align:left}.ap-bars li{grid-template-columns:minmax(88px,1fr) minmax(55px,1.1fr) auto;gap:7px}.ap-card{padding:14px}.ap-table{min-width:760px}}@media(max-width:370px){.ap-kpis{grid-template-columns:1fr}.ap-period-options button,.ap-top-options button{padding:8px 9px}.ap-bars li{grid-template-columns:minmax(75px,1fr) minmax(35px,.8fr) auto}.ap-bar-name,.ap-bar-value{font-size:.68rem}}
 </style>
-<main id="main" class="agency-performance-page">
-  <section class="ap-hero">
-    <div class="wrap ap-hero-inner">
-      <div>
-        <nav class="ap-crumbs" aria-label="Breadcrumb"><a href="home">Home</a><span aria-hidden="true">/</span><a href="agencies">Agencies</a></nav>
-        <h1>Agency Performance</h1>
-        <p>Rank agencies by sales bookings and rental check-ins.</p>
-      </div>
-      <div class="ap-hero-period">
-        <span>Reporting period</span>
-        <strong id="apHeroPeriodLabel"><?= e($periodLabel) ?></strong>
-        <span id="apHeroPeriodDisplay"><?= e($periodDisplay) ?></span>
-      </div>
-    </div>
-  </section>
-
-  <div class="wrap ap-body">
-    <div class="ap-controls" aria-label="Reporting period and agency ranking">
-      <div class="ap-date-picker">
-        <span class="ap-control-label" id="apDateLabel">Date range</span>
-        <button class="ap-date-trigger" type="button" id="apDateToggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="apDateMenu" aria-labelledby="apDateLabel apDateText">
-          <i class="fa-regular fa-calendar" aria-hidden="true"></i>
-          <span id="apDateText"><strong><?= e($periodLabel) ?></strong><small><?= e($periodDisplay) ?></small></span>
-          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-        </button>
-        <div class="ap-date-menu" id="apDateMenu" role="dialog" aria-label="Choose date range" hidden>
-          <div class="ap-date-head"><strong>Date range</strong><small>Asia/Karachi</small></div>
-          <div class="ap-date-body">
-            <div class="ap-date-presets">
-              <?php foreach ($periodPresets as $value => [$label]): ?>
-                <button type="button" data-ap-range="<?= e($value) ?>" aria-pressed="<?= $range === $value ? 'true' : 'false' ?>"><?= e($label) ?></button>
-              <?php endforeach; ?>
-            </div>
-            <div class="ap-date-custom">
-              <strong>Custom range</strong>
-              <label for="apFrom">From</label>
-              <input id="apFrom" type="date" value="<?= e($dateFromValue) ?>" max="<?= e($today->format('Y-m-d')) ?>">
-              <label for="apTo">To</label>
-              <input id="apTo" type="date" value="<?= e($dateToValue) ?>" max="<?= e($today->format('Y-m-d')) ?>">
-              <small id="apDateWarning" role="status" hidden>Choose a valid date range.</small>
-            </div>
-          </div>
-        </div>
-      </div>
-      <fieldset class="ap-rank-control">
-        <legend class="ap-control-label">Agency ranking</legend>
-        <div class="ap-rank-options">
-          <?php foreach (['5'=>'Top 5','10'=>'Top 10','15'=>'Top 15','all'=>'All'] as $value => $label): ?>
-            <label><input type="radio" name="top" value="<?= $value ?>"<?= $top === (string)$value ? ' checked' : '' ?>><span><?= e($label) ?></span></label>
-          <?php endforeach; ?>
-        </div>
-      </fieldset>
-    </div>
-    <p id="apUpdateStatus" class="ap-update-status" role="status" hidden></p>
-    <div id="apReport">
-<?php endif; ?>
-
-    <?php if ($failedSources): ?>
-      <p class="ap-alert" role="status"><?= e(implode(', ', $failedSources)) ?> ERP data is temporarily unavailable. The report covers the available sources.</p>
-    <?php endif; ?>
-    <?php if (!$ranking || !$succeededSources): ?>
-      <p class="ap-status" role="status">No agency performance data is available for this report.</p>
-    <?php else: ?>
-      <section class="ap-kpis" aria-label="Activity totals">
-        <article class="ap-kpi"><span>Total activity</span><strong><?= number_format($grandActivities) ?></strong><small>All mapped agencies</small></article>
-        <article class="ap-kpi"><span>Sale bookings</span><strong><?= number_format($grandSales) ?></strong></article>
-        <article class="ap-kpi"><span>Rental check-ins</span><strong><?= number_format($grandRentals) ?></strong></article>
-      </section>
-
-      <section class="ap-charts" aria-label="Agency activity charts">
-        <article class="ap-panel ap-line-panel">
-          <h2>Sales and rentals by rank</h2>
-          <p>Compare agency activity in ranking order.</p>
-          <div class="ap-line-box"><canvas id="apLineChart" role="img" aria-label="Line chart comparing sales and rentals by agency rank"></canvas></div>
-        </article>
-        <article class="ap-panel">
-          <h2>Activity by agency</h2>
-          <p><?= count($topRows) ?> agencies ranked by total activity</p>
-          <ul class="ap-legend"><li><span class="ap-swatch"></span>Sales</li><li><span class="ap-swatch rent"></span>Rentals</li></ul>
-          <ol class="ap-chart-list" aria-label="Stacked activity chart">
-            <?php foreach ($topRows as $row): ?>
-              <li class="ap-chart-row">
-                <span class="ap-chart-label"><?= e($row['name']) ?></span>
-                <span class="ap-track" title="<?= (int)$row['sales'] ?> sales, <?= (int)$row['rentals'] ?> rentals"
-                      role="img" aria-label="<?= (int)$row['sales'] ?> sales and <?= (int)$row['rentals'] ?> rentals">
-                  <span class="ap-sale-fill" style="width:<?= round(100 * $row['sales'] / $chartMax, 3) ?>%"></span>
-                  <span class="ap-rent-fill" style="width:<?= round(100 * $row['rentals'] / $chartMax, 3) ?>%"></span>
-                </span>
-                <span class="ap-chart-total"><?= number_format($row['sales'] + $row['rentals']) ?></span>
-              </li>
-            <?php endforeach; ?>
-          </ol>
-        </article>
-        <article class="ap-panel">
-          <h2>Sales and rentals</h2>
-          <p>Activity share across all mapped agencies</p>
-          <div class="ap-donut<?= $grandActivities === 0 ? ' is-empty' : '' ?>" style="--ap-share:<?= round($saleShare, 3) ?>%" aria-hidden="true">
-            <div class="ap-donut-center"><strong><?= number_format($grandActivities) ?></strong><small>Total activity</small></div>
-          </div>
-          <div class="ap-mix-line"><span><i class="ap-swatch" aria-hidden="true"></i>Sale bookings</span><strong><?= number_format($grandSales) ?><?= $grandActivities ? ' · '.round($saleShare).'%' : '' ?></strong></div>
-          <div class="ap-mix-line"><span><i class="ap-swatch rent" aria-hidden="true"></i>Rental check-ins</span><strong><?= number_format($grandRentals) ?><?= $grandActivities ? ' · '.round(100 - $saleShare).'%' : '' ?></strong></div>
-        </article>
-      </section>
-
-      <section class="ap-split-charts" aria-label="Separate sales and rentals charts">
-        <article class="ap-panel">
-          <h2>Sales by agency</h2>
-          <p>Verified sale bookings per agency</p>
-          <div class="ap-bar-box"><canvas id="apSaleChart" role="img" aria-label="Bar chart showing verified sales by agency"></canvas></div>
-        </article>
-        <article class="ap-panel">
-          <h2>Rentals by agency</h2>
-          <p>Verified rental check-ins per agency</p>
-          <div class="ap-bar-box"><canvas id="apRentChart" role="img" aria-label="Bar chart showing verified rentals by agency"></canvas></div>
-        </article>
-      </section>
-
-      <section class="ap-panel ap-table-panel" aria-labelledby="apRankingTitle">
-        <div class="ap-table-head">
-          <h2 id="apRankingTitle">Agency ranking</h2>
-          <p><?= e($top === 'all' ? 'All agencies' : 'Top '.$top) ?> · <?= e(implode(' and ', $succeededSources)) ?> ERP records</p>
-        </div>
-        <div class="ap-table-wrap">
-          <table class="ap-rank-table">
-            <thead><tr><th scope="col">Rank</th><th scope="col">Agency</th><th scope="col" class="num">Sale bookings</th><th scope="col" class="num">Rental check-ins</th><th scope="col" class="num">Total</th></tr></thead>
-            <tbody>
-              <?php foreach ($topRows as $index => $row): ?>
-                <tr><td><?= $index + 1 ?></td><td><?= e($row['name']) ?></td><td class="num"><?= number_format($row['sales']) ?></td><td class="num"><?= number_format($row['rentals']) ?></td><td class="num"><?= number_format($row['sales'] + $row['rentals']) ?></td></tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    <?php endif; ?>
-    <script id="apReportData" type="application/json"><?= json_encode($reportData, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
-<?php if ($fragment) exit; ?>
-    </div>
-  </div>
-</main>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script>
-(function () {
-    const toggle = document.getElementById('apDateToggle');
-    const menu = document.getElementById('apDateMenu');
-    const from = document.getElementById('apFrom');
-    const to = document.getElementById('apTo');
-    const warning = document.getElementById('apDateWarning');
-    const report = document.getElementById('apReport');
-    const status = document.getElementById('apUpdateStatus');
-    const topOptions = [...document.querySelectorAll('input[name="top"]')];
-    const presets = [...menu.querySelectorAll('[data-ap-range]')];
-    let current;
-    let desired;
-    let request;
-    let customTimer;
-    let lineChart;
-    let saleChart;
-    let rentChart;
-
-    function drawLine(data) {
-        lineChart?.destroy();
-        const canvas = document.getElementById('apLineChart');
-        if (!window.Chart || !canvas || data.length === 0) return;
-        const chartFont = {family:'Inter, system-ui, sans-serif', size:11};
-        function series(label, key, color) {
-            return {label, data:data.map(row => row[key]), borderColor:color, backgroundColor:color,
-                borderWidth:2, tension:.25, pointRadius:data.length > 15 ? 0 : 3, pointHoverRadius:5};
-        }
-        lineChart = new Chart(canvas, {
-            type:'line',
-            data:{labels:data.map(row => row.name),datasets:[series('Sales','sales','#176449'),series('Rentals','rentals','#bc812c')]},
-            options:{
-                responsive:true,maintainAspectRatio:false,animation:false,
-                interaction:{mode:'index',intersect:false},
-                scales:{
-                    x:{grid:{display:false},ticks:{font:chartFont,maxRotation:0,maxTicksLimit:innerWidth < 550 ? 4 : 8,
-                        callback:function(value) {
-                            const label=this.getLabelForValue(value);
-                            return label.length>14 ? label.slice(0,13)+'…' : label;
-                        }}},
-                    y:{beginAtZero:true,grid:{color:'#e8eee9'},ticks:{font:chartFont,precision:0}}
-                },
-                plugins:{legend:{position:'bottom',labels:{font:chartFont,usePointStyle:true,boxWidth:8}}}
-            }
-        });
-    }
-
-    function drawSeparateCharts(data) {
-        saleChart?.destroy();
-        saleChart = null;
-        rentChart?.destroy();
-        rentChart = null;
-        const saleCanvas = document.getElementById('apSaleChart');
-        const rentCanvas = document.getElementById('apRentChart');
-        if (!window.Chart || data.length === 0) return;
-        const chartFont = {family:'Inter, system-ui, sans-serif', size:11};
-        function barConfig(title, key, color, hoverColor) {
-            return {
-                type: 'bar',
-                data: {
-                    labels: data.map(row => row.name),
-                    datasets: [{
-                        label: title,
-                        data: data.map(row => row[key]),
-                        backgroundColor: color,
-                        hoverBackgroundColor: hoverColor,
-                        borderRadius: 6,
-                        borderSkipped: false,
-                        maxBarThickness: 36
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    interaction: { mode: 'index', intersect: false },
-                    scales: {
-                        x: {
-                            grid: { display: false },
-                            ticks: {
-                                font: chartFont,
-                                maxRotation: 0,
-                                maxTicksLimit: innerWidth < 550 ? 4 : 8,
-                                callback: function(value) {
-                                    const label = this.getLabelForValue(value);
-                                    return label.length > 14 ? label.slice(0, 13) + '…' : label;
-                                }
-                            }
-                        },
-                        y: {
-                            beginAtZero: true,
-                            grid: { color: '#e8eee9' },
-                            ticks: { font: chartFont, precision: 0 }
-                        }
-                    },
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: { font: chartFont, usePointStyle: true, boxWidth: 8 }
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: function(context) {
-                                    return ' ' + context.dataset.label + ': ' + context.parsed.y;
-                                }
-                            }
-                        }
-                    }
-                }
-            };
-        }
-        if (saleCanvas) {
-            saleChart = new Chart(saleCanvas, barConfig('Sale Bookings', 'sales', '#176449', '#1e7a5a'));
-        }
-        if (rentCanvas) {
-            rentChart = new Chart(rentCanvas, barConfig('Rental Check-ins', 'rentals', '#bc812c', '#d49437'));
-        }
-    }
-
-    function syncControls(state) {
-        const dateText = document.getElementById('apDateText');
-        dateText.querySelector('strong').textContent = state.periodLabel;
-        dateText.querySelector('small').textContent = state.periodDisplay;
-        document.getElementById('apHeroPeriodLabel').textContent = state.periodLabel;
-        document.getElementById('apHeroPeriodDisplay').textContent = state.periodDisplay;
-        from.value = state.dateFrom;
-        to.value = state.dateTo;
-        presets.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.apRange === state.range)));
-        topOptions.forEach(option => { option.checked = option.value === state.top; });
-    }
-
-    function setMenu(open, focusBack = false) {
-        menu.hidden = !open;
-        toggle.setAttribute('aria-expanded', String(open));
-        if (open) menu.querySelector('[aria-pressed="true"]')?.focus();
-        if (focusBack) toggle.focus();
-    }
-
-    function buildUrl(state) {
-        const url = new URL(location.pathname, location.origin);
-        url.searchParams.set('range', state.range);
-        url.searchParams.set('top', state.top);
-        if (state.range === 'custom') {
-            url.searchParams.set('date_from', state.dateFrom);
-            url.searchParams.set('date_to', state.dateTo);
-        }
-        return url;
-    }
-
-    async function updateReport(state, historyMode = 'push') {
-        desired = state;
-        request?.abort();
-        const controller = new AbortController();
-        request = controller;
-        const url = buildUrl(state);
-        const endpoint = new URL(url);
-        endpoint.searchParams.set('_report', '1');
-        report.setAttribute('aria-busy', 'true');
-        status.hidden = false;
-        status.textContent = 'Updating report…';
-        try {
-            const response = await fetch(endpoint, {signal:controller.signal,headers:{Accept:'text/html'},cache:'no-store'});
-            if (!response.ok) throw new Error('Report unavailable');
-            const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const data = parsed.querySelector('#apReportData');
-            if (!data) throw new Error('Invalid report');
-            const next = JSON.parse(data.textContent);
-            if (!next.available && current.available) throw new Error('Report unavailable');
-            if (request !== controller) return;
-            lineChart?.destroy();
-            lineChart = null;
-            saleChart?.destroy();
-            saleChart = null;
-            rentChart?.destroy();
-            rentChart = null;
-            report.replaceChildren(...parsed.body.childNodes);
-            current = desired = next;
-            syncControls(current);
-            drawLine(current.chart);
-            drawSeparateCharts(current.chart);
-            const canonical = buildUrl(current);
-            if (historyMode === 'push' && canonical.href !== location.href) history.pushState(null, '', canonical);
-            status.hidden = true;
-        } catch (error) {
-            if (error.name === 'AbortError' || request !== controller) return;
-            desired = current;
-            syncControls(current);
-            if (historyMode === 'none') history.replaceState(null, '', buildUrl(current));
-            status.textContent = 'Report could not be updated. Please try again.';
-        } finally {
-            if (request === controller) report.removeAttribute('aria-busy');
-        }
-    }
-
-    toggle.addEventListener('click', () => setMenu(menu.hidden));
-    document.addEventListener('click', event => {
-        if (!menu.hidden && !event.target.closest('.ap-date-picker')) setMenu(false);
-    });
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !menu.hidden) setMenu(false, true);
-    });
-    presets.forEach(button => button.addEventListener('click', () => {
-        clearTimeout(customTimer);
-        warning.hidden = true;
-        setMenu(false, true);
-        updateReport({...desired,range:button.dataset.apRange});
-    }));
-    topOptions.forEach(option => option.addEventListener('change', () => {
-        if (option.checked) updateReport({...desired,top:option.value});
-    }));
-    function updateCustomDates() {
-        clearTimeout(customTimer);
-        const valid = from.value && to.value && from.validity.valid && to.validity.valid && from.value <= to.value;
-        warning.hidden = !!valid;
-        if (!valid) return;
-        customTimer = setTimeout(() => updateReport({...desired,range:'custom',dateFrom:from.value,dateTo:to.value}), 250);
-    }
-    [from,to].forEach(input => input.addEventListener('change', updateCustomDates));
-    window.addEventListener('popstate', () => {
-        clearTimeout(customTimer);
-        const query = new URLSearchParams(location.search);
-        updateReport({range:query.get('range') || 'this_month',top:query.get('top') || '5',
-            dateFrom:query.get('date_from') || '',dateTo:query.get('date_to') || ''}, 'none');
-    });
-
-    current = desired = JSON.parse(document.getElementById('apReportData').textContent);
-    drawLine(current.chart);
-    drawSeparateCharts(current.chart);
-}());
-</script>
-<?php require __DIR__.'/includes/footer.php'; ?>
+<?php endif ?>
+<?php if(!$fragment): ?>
+<main class="ap-page" id="main"><section class="ap-hero"><div class="wrap"><div><div class="ap-sub" style="color:#dfc58e;font-weight:750;letter-spacing:.13em">AGENCY PERFORMANCE</div><h1>Agency Performance</h1><p>Compare verified agency sales worth and rental activity.</p></div><div class="ap-date-stamp"><span>Selected period</span><strong id="apHeroPeriod"><?= e($periodLabel) ?></strong><span id="apHeroRange"><?= e($fmtRange($from,$to)) ?></span></div></div></section><div class="wrap ap-content"><div class="ap-filters" aria-label="Report filters"><div><span class="ap-label">Reporting period</span><div class="ap-period-options"><?php foreach(['this_month'=>'This Month','last_month'=>'Last Month'] as $value=>$label): ?><button type="button" data-range="<?= e($value) ?>" aria-pressed="<?= $range===$value?'true':'false' ?>"><?= e($label) ?></button><?php endforeach ?></div><p class="ap-range-line" id="apRangeLine"><?= e($fmtRange($from,$to)) ?> (Pakistan time)</p></div><div><span class="ap-label">Agencies shown</span><div class="ap-top-options"><?php foreach(['5'=>'Top 5','10'=>'Top 10','15'=>'Top 15','all'=>'All'] as $value=>$label): ?><button type="button" data-top="<?= e($value) ?>" class="<?= $top===$value?'is-selected':'' ?>" aria-pressed="<?= $top===$value?'true':'false' ?>"><?= e($label) ?></button><?php endforeach ?></div></div></div><p id="apUpdateStatus" class="ap-status" hidden></p><div id="apReport">
+<?php endif ?>
+<?php if($dataset['failed_sources']): ?><div class="ap-alert"><?= e(implode(', ',$dataset['failed_sources'])) ?> source data is unavailable. Financial rankings and totals are incomplete.</div><?php endif ?>
+<?php if(!$dataset['successful_sources']): ?><div class="ap-card ap-empty">Agency performance data is temporarily unavailable.</div><?php else: ?>
+<section class="ap-kpis" aria-label="Agency performance summary">
+<article class="ap-kpi"><span class="ap-kpi-label">Total Sales Worth</span><strong class="ap-kpi-value"><?= $worthAvailable?'PKR '.number_format($totals['sales_worth_cents']/100000000,2).'M':'-' ?></strong><small><?= $worthAvailable?'Verified sales value':'One or more mapped sources unavailable' ?></small></article>
+<article class="ap-kpi"><span class="ap-kpi-label">Sales Transactions</span><strong class="ap-kpi-value"><?= $salesCountAvailable?number_format($totals['sales']):'-' ?></strong><small>Sales recorded in selected period</small></article>
+<article class="ap-kpi rental"><span class="ap-kpi-label">Rental Check-ins</span><strong class="ap-kpi-value"><?= $rentalAvailable?number_format($totals['rentals']):'-' ?></strong><small>Count only</small></article>
+<article class="ap-kpi"><span class="ap-kpi-label">Leading Agency Worth</span><strong class="ap-kpi-value"><?= $leading?'PKR '.number_format($leading['sales_worth_cents']/100000000,2).'M':'-' ?></strong><small><?= $leading?e($leading['name']):'No verified sales in period' ?></small></article>
+<article class="ap-kpi"><span class="ap-kpi-label"><?= e($selectedWorthLabel) ?></span><strong class="ap-kpi-value"><?= $worthAvailable?'PKR '.number_format($selectedWorth/100000000,2).'M':'-' ?></strong><small><?= $worthAvailable&&$totals['sales_worth_cents']>0?number_format($selectedWorth/$totals['sales_worth_cents']*100,1).'% of attributed total':'-' ?></small></article>
+<article class="ap-kpi"><span class="ap-kpi-label">Average Sales Value</span><strong class="ap-kpi-value"><?= $averageCents!==null?'PKR '.number_format($averageCents/100000000,2).'M':'-' ?></strong><small>Average per recorded sale</small></article>
+</section>
+<div class="ap-grid"><section class="ap-card"><h2>Sales Worth by Agency</h2><p class="ap-sub">Agencies ranked by verified sales transaction worth.</p><ul class="ap-legend"><li><span class="ap-dot"></span>Sales | PKR Millions</li></ul>
+<?php if(!$worthAvailable): ?><div class="ap-empty">No definitive financial ranking while source coverage is incomplete.</div><?php elseif(!$selected): ?><div class="ap-empty">No sales transactions were recorded in this period.</div><?php else: $maxWorth=max(1,...array_map(static fn($r)=>(int)$r['sales_worth_cents'],$selected)); ?><ol class="ap-bars"><?php foreach($selected as$row): $share=$totals['sales_worth_cents']>0?$row['sales_worth_cents']/$totals['sales_worth_cents']*100:0;$average=($row['sales']??0)>0?(int)round($row['sales_worth_cents']/$row['sales']):null;$tip=e($row['name']).' | PKR '.number_format($row['sales_worth_cents']/100000000,2).'M | '.($row['sales']===null?'Transaction count -':number_format($row['sales']).' transactions').' | '.($average===null?'Average -':'Average PKR '.number_format($average/100000000,2).'M').' | '.number_format($share,1).'% of attributed sales worth'; ?><li title="<?= $tip ?>" aria-label="<?= $tip ?>"><span class="ap-bar-name"><?= e($row['name']) ?></span><span class="ap-bar-track"><i class="ap-bar-fill" style="width:<?= round($row['sales_worth_cents']/$maxWorth*100,2) ?>%"></i></span><span class="ap-bar-value">PKR <?= number_format($row['sales_worth_cents']/100000000,2) ?>M</span></li><?php endforeach ?></ol><?php endif ?></section>
+<section class="ap-card"><h2>Sales Worth Distribution</h2><p class="ap-sub">Selected leaders; Others grouped. Percentages use complete attributed worth.</p><?php if(!$worthAvailable||$totals['sales_worth_cents']===0): ?><div class="ap-empty"><?= $worthAvailable?'No sales worth to distribute.':'Distribution unavailable until all sources respond.' ?></div><?php else: ?><div class="ap-donut-box"><div class="ap-donut-chart"><canvas id="apDistribution" role="img" aria-label="Sales worth distribution by agency"></canvas><div class="ap-donut-center"><strong>PKR <?= number_format($totals['sales_worth_cents']/100000000,2) ?>M</strong><span>Sales worth</span></div></div><ul class="ap-donut-legend" id="apDistributionLegend"></ul></div><?php endif ?></section></div>
+<div class="ap-grid"><section class="ap-card"><h2>Daily Sales Worth Trend</h2><p class="ap-sub">Daily attributed sales worth during the selected period | Pakistan time.</p><?php if(!$dataset['daily_available']): ?><div class="ap-empty">Daily sales data is unavailable. The source API must enable the verified daily aggregate.</div><?php elseif(!$dataset['daily']): ?><div class="ap-empty">No daily values were returned for this period.</div><?php else: ?><div class="ap-chart-box"><canvas id="apDaily" role="img" aria-label="Daily sales worth trend"></canvas></div><?php endif ?></section>
+<section class="ap-card"><h2>Rental Check-ins by Agency</h2><p class="ap-sub">Verified rental activity; count only, ranked independently.</p><?php if(!$rentalAvailable): ?><div class="ap-empty">Rental totals unavailable because source coverage is incomplete.</div><?php elseif(!$rentalTop): ?><div class="ap-empty">No rental check-ins were recorded in this period.</div><?php else: ?><div class="ap-donut-box"><div class="ap-donut-chart"><canvas id="apRentals" role="img" aria-label="Rental check-ins by agency"></canvas><div class="ap-donut-center"><strong><?= number_format($totals['rentals']) ?></strong><span>Check-ins</span></div></div><ul class="ap-donut-legend" id="apRentalsLegend"></ul></div><?php endif ?></section></div>
+<section class="ap-card"><h2>Agency Ranking by Sales Worth</h2><p class="ap-sub"><?= $complete?'Ranked by full-precision attributed sales worth | ':'Ranking withheld: mapped source coverage is incomplete. ' ?><?= e($top==='all'?'All agencies':'Top '.$top) ?></p><div class="ap-table-wrap"><table class="ap-table"><thead><tr><th>Rank</th><th>Agency</th><th class="num">Sales Transactions</th><th class="num">Sales Worth</th><th class="num">Average Sales Value</th><th class="num">Rental Check-ins</th><th class="num">Share of Sales Worth</th></tr></thead><tbody><?php if(!$complete): ?><tr><td colspan="7">Definitive ranks are not shown until all mapped sources respond.</td></tr><?php elseif(!$selected): ?><tr><td colspan="7">No agencies are available for this period.</td></tr><?php else: foreach($selected as$i=>$row): $logo=(string)$row['logo'];$initials='';foreach(array_slice(preg_split('/\s+/',trim($row['name']))?:[],0,2)as$word)$initials.=mb_strtoupper(mb_substr($word,0,1));$share=$totals['sales_worth_cents']>0?$row['sales_worth_cents']/$totals['sales_worth_cents']*100:0;$avg=($row['sales']??0)>0?(int)round($row['sales_worth_cents']/$row['sales']):null; ?><tr><td><?= $i+1 ?></td><td><div class="ap-agency"><?php if($logo!==''): ?><img class="ap-logo" src="<?= e($logo) ?>" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="ap-initials" hidden><?= e($initials) ?></span><?php else: ?><span class="ap-initials"><?= e($initials) ?></span><?php endif ?><span class="ap-agency-name"><?= e($row['name']) ?></span></div></td><td class="num"><?= $row['sales']===null?'-':number_format($row['sales']) ?></td><td class="num ap-worth">PKR <?= number_format($row['sales_worth_cents']/100000000,2) ?>M</td><td class="num"><?= $avg===null?'-':'PKR '.number_format($avg/100000000,2).'M' ?></td><td class="num"><?= number_format($row['rentals']) ?></td><td class="num ap-share"><?= number_format($share,1) ?>%<div class="ap-share-track"><i style="width:<?= min(100,$share) ?>%"></i></div></td></tr><?php endforeach;endif ?></tbody></table></div></section>
+<details class="ap-method"><summary>Methodology, coverage and data freshness</summary><p>Sales activity is summarized for the selected period. Sales Worth is the verified attributed property transaction value from <code>final_rate</code>; it is not agency income, commission, profit or unique market turnover. The existing ERP report attributes the full transaction amount to each participating agency. Rental figures count verified check-ins only and are not combined with Sales Worth. Current period: <?= e($fmtRange($from,$to)) ?>, Pakistan time. Source coverage: <?= e($dataset['successful_sources']?implode(', ',$dataset['successful_sources']):'none') ?><?= $dataset['failed_sources']?' | unavailable: '.e(implode(', ',$dataset['failed_sources'])):'' ?>. Last source refresh: <?= $dataset['last_refresh']?e((new DateTimeImmutable($dataset['last_refresh']))->setTimezone($pkt)->format('d M Y, g:i A')).' PKT':'not reported' ?>.<?= !$dataset['daily_available']?' Daily trend is withheld until each mapped API provides the enabled daily aggregate.':'' ?></p></details>
+<?php endif ?><script id="apReportData" type="application/json"><?= json_encode($reportData,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<?php if($fragment)exit; ?>
+</div></div></main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script><script>
+(function(){const report=document.getElementById('apReport'),status=document.getElementById('apUpdateStatus');let current=JSON.parse(document.getElementById('apReportData').textContent),request=null;let charts=[];const palette=['#176449','#bc812c','#4d8b70','#d4af67','#315c49','#81ae94','#98702f','#a9c8b3','#54806a','#c6a66b'];
+function destroyCharts(){charts.forEach(chart=>chart.destroy());charts=[]}
+function doughnut(id,rows,key,money,others=false){const canvas=document.getElementById(id);if(!canvas||!window.Chart||!rows.length)return;const chart=new Chart(canvas,{type:'doughnut',data:{labels:rows.map(r=>r.name),datasets:[{data:rows.map(r=>money?r.sales_worth_cents/100000000:r[key]),backgroundColor:rows.map((_,i)=>rows[i].name==='Others'?'#aeb9b1':palette[i%palette.length]),borderColor:'#fff',borderWidth:2,hoverOffset:4}]},options:{responsive:true,maintainAspectRatio:false,cutout:'67%',animation:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{const total=c.dataset.data.reduce((a,b)=>a+b,0);const pct=total?c.raw/total*100:0;return money?` ${c.label}: PKR ${Number(c.raw).toFixed(2)}M (${pct.toFixed(1)}%)`:` ${c.label}: ${Number(c.raw).toLocaleString()} check-ins (${pct.toFixed(1)}%)`}}}}}});const legend=document.getElementById(id+'Legend');if(legend){legend.replaceChildren();chart.data.labels.forEach((label,index)=>{const item=document.createElement('li'),dot=document.createElement('i'),text=document.createElement('span');dot.style.backgroundColor=chart.data.datasets[0].backgroundColor[index];text.textContent=label;text.title=label;item.append(dot,text);legend.append(item)})}charts.push(chart)}function dailyChart(data){const canvas=document.getElementById('apDaily');if(!canvas||!window.Chart||!data.length)return;charts.push(new Chart(canvas,{type:'bar',data:{labels:data.map(x=>x.date),datasets:[{label:'Sales Worth (PKR M)',data:data.map(x=>x.sales_worth_cents/100000000),backgroundColor:'#176449',borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:innerWidth<500?5:10,font:{size:10}}},y:{beginAtZero:true,grid:{color:'#e9efea'},title:{display:true,text:'PKR Millions'},ticks:{callback:v=>'PKR '+Number(v).toFixed(2)+'M'}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>[` Worth: PKR ${Number(c.raw).toFixed(2)}M`,` Transactions: ${Number(data[c.dataIndex].sales).toLocaleString()}`]}}}}}))}
+function draw(){destroyCharts();doughnut('apDistribution',current.distribution||[],'sales_worth_cents',true,true);doughnut('apRentals',current.rental_rows||[],'rentals',false);dailyChart(current.daily||[])}
+function sync(){document.querySelectorAll('[data-range]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.range===current.range)));document.querySelectorAll('[data-top]').forEach(b=>{const selected=b.dataset.top===current.top;b.setAttribute('aria-pressed',String(selected));b.classList.toggle('is-selected',selected)});document.getElementById('apHeroPeriod').textContent=current.periodLabel;document.getElementById('apHeroRange').textContent=current.periodDisplay;document.getElementById('apRangeLine').textContent=current.periodDisplay+' (Pakistan time)'}
+async function update(next,historyMode='push'){request?.abort();const controller=new AbortController();request=controller;const url=new URL(location.pathname,location.origin);url.searchParams.set('range',next.range);url.searchParams.set('top',next.top);url.searchParams.set('_report','1');report.classList.add('ap-loading');status.hidden=false;status.textContent='Updating report...';try{const response=await fetch(url,{signal:controller.signal,headers:{Accept:'text/html'},cache:'no-store'});if(!response.ok)throw new Error();const parsed=new DOMParser().parseFromString(await response.text(),'text/html');const node=parsed.querySelector('#apReportData');if(!node)throw new Error();const data=JSON.parse(node.textContent);if(!data.available&&current.available)throw new Error();if(request!==controller)return;report.replaceChildren(...parsed.body.childNodes);current=data;sync();draw();const canonical=new URL(location.pathname,location.origin);canonical.searchParams.set('range',current.range);canonical.searchParams.set('top',current.top);if(historyMode==='push')history.pushState(null,'',canonical);else history.replaceState(null,'',canonical);status.hidden=true}catch(e){if(e.name==='AbortError'||request!==controller)return;status.textContent='Report could not be updated. Please try again.'}finally{if(request===controller)report.classList.remove('ap-loading')}}
+document.querySelectorAll('[data-range]').forEach(b=>b.addEventListener('click',()=>update({...current,range:b.dataset.range})));document.querySelectorAll('[data-top]').forEach(b=>b.addEventListener('click',()=>update({...current,top:b.dataset.top})));window.addEventListener('popstate',()=>{const q=new URLSearchParams(location.search);update({...current,range:q.get('range')||'this_month',top:q.get('top')||'5'},'replace')});draw();
+}());</script>
+<?php if(!$fragment)require __DIR__.'/includes/footer.php'; ?>
 </body></html>
