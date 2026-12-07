@@ -12,9 +12,45 @@ final class Auth extends BaseController
         return view('agency/auth/login', [
             'pageTitle' => 'Agency Portal Sign In',
             'error' => session()->getFlashdata('agency_login_error'),
+            'codeError' => session()->getFlashdata('agency_code_error'),
+            'codeNotice' => session()->getFlashdata('agency_code_notice'),
+            'loginUsername' => session()->getFlashdata('agency_login_username') ?? '',
+            'otpChallengeActive' => is_array(session()->get('agency_login_otp'))
+                && !empty(session()->get('agency_login_otp')['sent'])
+                && (int)(session()->get('agency_login_otp')['expires_at'] ?? 0) >= time()
+                && (int)(session()->get('agency_login_otp')['attempts'] ?? 0) < 5,
+            'activeLoginTab' => session()->getFlashdata('agency_login_tab') ?? 'whatsapp',
             'agency' => null,
             'authPage' => true,
         ]);
+    }
+
+    public function requestLoginCode()
+    {
+        $identifier = $this->request->getPost('otp_username');
+        if (!is_string($identifier) || trim($identifier) === '' || strlen($identifier) > 100) {
+            return redirect()->to(url_to('agency.login'))->with('agency_code_error', 'Enter your agency username or phone number.')->with('agency_login_tab', 'whatsapp');
+        }
+        try {
+            service('agencyPortalSession')->requestLoginCode($identifier, $this->request->getIPAddress());
+            return redirect()->to(url_to('agency.login'))->with('agency_code_notice', 'If the account is eligible, a WhatsApp code has been sent to its registered agency number.')->with('agency_login_username', $identifier)->with('agency_login_tab', 'whatsapp');
+        } catch (\Throwable $e) {
+            log_message('error', 'Agency WhatsApp sign-in code request failed ({type}).', ['type'=>get_class($e)]);
+            return redirect()->to(url_to('agency.login'))->with('agency_code_error', 'The code could not be sent. Check the account details or try again later.')->with('agency_login_username', $identifier)->with('agency_login_tab', 'whatsapp');
+        }
+    }
+
+    public function verifyLoginCode()
+    {
+        $code = $this->request->getPost('otp_code');
+        $ok = false;
+        if (is_string($code) && strlen($code) <= 12) {
+            try { $ok = service('agencyPortalSession')->verifyLoginCode(trim($code), $this->request->getIPAddress()); }
+            catch (\Throwable $e) { log_message('error', 'Agency WhatsApp sign-in verification failed ({type}).', ['type'=>get_class($e)]); }
+        }
+        if (!$ok) return redirect()->to(url_to('agency.login'))->with('agency_code_error', 'The code is invalid or expired. Request a new code and try again.')->with('agency_login_tab', 'whatsapp');
+        $user = service('agencyPortalSession')->user();
+        return redirect()->to(site_url(!empty($user['must_change_password']) ? 'agency/change-password' : 'agency/dashboard'));
     }
 
     public function authenticate()
@@ -22,7 +58,7 @@ final class Auth extends BaseController
         $identifier = $this->request->getPost('username');
         $password = $this->request->getPost('password');
         if (!is_string($identifier) || !is_string($password) || strlen($identifier) > 100 || strlen($password) > 4096) {
-            return redirect()->to(url_to('agency.login'))->with('agency_login_error', 'Unable to sign in. Check your credentials or try again later.');
+            return redirect()->to(url_to('agency.login'))->with('agency_login_error', 'Unable to sign in. Check your credentials or try again later.')->with('agency_login_tab', 'password');
         }
         try {
             $ok = service('agencyPortalSession')->attempt($identifier, $password, $this->request->getIPAddress());
@@ -30,7 +66,7 @@ final class Auth extends BaseController
             log_message('error', 'Agency portal sign in unavailable ({type}).', ['type' => get_class($e)]);
             $ok = false;
         }
-        if (!$ok) return redirect()->to(url_to('agency.login'))->with('agency_login_error', 'Unable to sign in. Check your credentials or try again later.');
+        if (!$ok) return redirect()->to(url_to('agency.login'))->with('agency_login_error', 'Unable to sign in. Check your credentials or try again later.')->with('agency_login_tab', 'password');
         $user = service('agencyPortalSession')->user();
         return redirect()->to(site_url(!empty($user['must_change_password']) ? 'agency/change-password' : 'agency/dashboard'));
     }

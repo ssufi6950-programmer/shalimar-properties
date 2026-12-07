@@ -128,10 +128,6 @@ $routes->group('admin', ['namespace'=>'App\Controllers\Admin'], static function 
     $routes->post('agency-links/(:num)/map','Agencies::map/$1');
     $routes->post('agency-links/(:num)/create','Agencies::create/$1');
     $routes->get('audit-logs','AuditLogs::index');
-    $routes->get('dealer-credential-activity','DealerCredentials::activity');
-    $routes->get('dealer-logins/(:num)','DealerCredentials::show/$1');
-    $routes->get('dealer-logins/(:num)/login','DealerCredentials::action/$1/status');
-    $routes->post('dealer-logins/(:num)/login/(create|username|reset|enable|disable|revoke)','DealerCredentials::action/$1/$2');
     $routes->get('audit-logs/export','AuditLogs::export');
     $routes->post('erp-mappings','ErpCatalog::create');
     $routes->post('erp-mappings/(:num)/status','ErpCatalog::status/$1');
@@ -188,13 +184,13 @@ $routes->group('customer', ['namespace'=>'App\Controllers\Customer','filter'=>\A
 $routes->group('agency', ['namespace'=>'App\Controllers\Agency','filter'=>\App\Filters\AgencyPortalAccess::class], static function (RouteCollection $routes): void {
     $routes->get('login','Auth::login',['as'=>'agency.login']);
     $routes->post('login','Auth::authenticate');
+    $routes->post('login/request-code','Auth::requestLoginCode');
+    $routes->post('login/verify-code','Auth::verifyLoginCode');
     $routes->get('change-password','Auth::changePassword');
     $routes->post('change-password','Auth::savePassword');
     $routes->get('dashboard','Dashboard::index',['as'=>'agency.dashboard']);
     $routes->get('listings','Listings::index',['as'=>'agency.listings']);
     $routes->get('dealers','Dealers::index',['as'=>'agency.dealers']);
-    $routes->get('dealers/(:num)/login','DealerLogins::action/$1/status');
-    $routes->post('dealers/(:num)/login/(create|username|reset|enable|disable)','DealerLogins::action/$1/$2');
     $routes->get('listings/(:num)/(dealers|assignment|history)','DealerAssignments::action/$1/$2');
     $routes->post('listings/(:num)/(assign|unassign)','DealerAssignments::action/$1/$2');
     $routes->get('listings/(:num)','Listings::show/$1',['as'=>'agency.listing']);

@@ -11,7 +11,7 @@ final class AgencyPortalAccess implements FilterInterface
     {
         $path = trim($request->getUri()->getRoutePath(), '/');
         service('response')->setHeader('Cache-Control', 'no-store, private');
-        if ($path === 'agency/login') {
+        if (in_array($path, ['agency/login', 'agency/login/request-code', 'agency/login/verify-code'], true)) {
             $user = service('agencyPortalSession')->user();
             if ($user) return redirect()->to(site_url(!empty($user['must_change_password']) ? 'agency/change-password' : 'agency/dashboard'));
             return null;
