@@ -13,12 +13,13 @@ final class AgencyPortalAccess implements FilterInterface
         service('response')->setHeader('Cache-Control', 'no-store, private');
         if (in_array($path, ['agency/login', 'agency/login/request-code', 'agency/login/verify-code'], true)) {
             $user = service('agencyPortalSession')->user();
-            if ($user) return redirect()->to(site_url(!empty($user['must_change_password']) ? 'agency/change-password' : 'agency/dashboard'));
+            if ($user) return redirect()->to(site_url('agency/dashboard'));
             return null;
         }
         $user = service('agencyPortalSession')->user();
         if (!$user) return redirect()->to(url_to('agency.login'));
-        if (!empty($user['must_change_password']) && !in_array($path, ['agency/change-password','agency/logout'], true)) {
+        $otpAuthenticated = session()->get('agency_portal_password_verified_by_otp') === true;
+        if (!empty($user['must_change_password']) && !$otpAuthenticated && !in_array($path, ['agency/change-password','agency/logout'], true)) {
             return redirect()->to(site_url('agency/change-password'));
         }
         return null;

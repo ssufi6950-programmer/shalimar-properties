@@ -49,8 +49,8 @@ final class Auth extends BaseController
             catch (\Throwable $e) { log_message('error', 'Agency WhatsApp sign-in verification failed ({type}).', ['type'=>get_class($e)]); }
         }
         if (!$ok) return redirect()->to(url_to('agency.login'))->with('agency_code_error', 'The code is invalid or expired. Request a new code and try again.')->with('agency_login_tab', 'whatsapp');
-        $user = service('agencyPortalSession')->user();
-        return redirect()->to(site_url(!empty($user['must_change_password']) ? 'agency/change-password' : 'agency/dashboard'));
+        // A phone-code login is a complete sign-in. Setting a password remains optional.
+        return redirect()->to(site_url('agency/dashboard'));
     }
 
     public function authenticate()

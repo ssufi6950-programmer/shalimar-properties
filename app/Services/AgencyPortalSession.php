@@ -101,8 +101,9 @@ final class AgencyPortalSession
             // Record every attempt (even unknown identifiers) so the send limit is shared across sessions/workers.
             if (!$this->db->table('agency_login_attempts')->insert(['ip_hash'=>$ipHash,'identifier_hash'=>$identifierHash,'attempted_at'=>$now])) throw new \RuntimeException('Agency OTP throttle storage failed.');
             $phone = $row ? AgencyPortalIdentity::phone((string)$row['agency_phone']) : null;
-            $valid = $row && (int)$row['enabled'] === 1 && $this->accountIsEligible((int)$row['portal_agency_id']) && $phone !== null
-                && !((int)$row['must_change_password'] === 1 && (!$row['temporary_expires_at'] || $row['temporary_expires_at'] < $now));
+            // WhatsApp is an independent authentication method. An expired or unknown
+            // temporary password must not prevent an eligible agency from signing in by code.
+            $valid = $row && (int)$row['enabled'] === 1 && $this->accountIsEligible((int)$row['portal_agency_id']) && $phone !== null;
             if (!$this->db->transStatus() || !$this->db->transCommit()) throw new \RuntimeException('Agency OTP throttle transaction failed.');
             $canSend = (bool)$valid && $sendCount < 3 && $ipCount < 10;
         } catch (\Throwable $e) {
@@ -165,8 +166,7 @@ final class AgencyPortalSession
         try {
             $row = $this->db->query('SELECT * FROM agency_portal_accounts WHERE id=? FOR UPDATE', [(int)$challenge['account_id']])->getRowArray();
             $now = $this->now();
-            $valid = $row && (int)$row['enabled'] === 1 && $this->accountIsEligible((int)$row['portal_agency_id'])
-                && !((int)$row['must_change_password'] === 1 && (!$row['temporary_expires_at'] || $row['temporary_expires_at'] < $now));
+            $valid = $row && (int)$row['enabled'] === 1 && $this->accountIsEligible((int)$row['portal_agency_id']);
             if (!$valid) {
                 $this->db->transRollback(); $this->db->resetTransStatus();
                 session()->remove('agency_login_otp');
@@ -206,7 +206,8 @@ final class AgencyPortalSession
             || (int)$row['auth_version'] !== (int)$session->get('agency_portal_auth_version')
             || (int)$session->get('agency_portal_authenticated_at') <= time() - self::MAXIMUM_LIFETIME
             || (int)$session->get('agency_portal_last_activity') <= time() - self::IDLE_TIMEOUT
-            || ((int)$row['must_change_password'] === 1 && (!$row['temporary_expires_at'] || $row['temporary_expires_at'] < $now))
+            || ((int)$row['must_change_password'] === 1 && session()->get('agency_portal_password_verified_by_otp') !== true
+                && (!$row['temporary_expires_at'] || $row['temporary_expires_at'] < $now))
             || !$this->accountIsEligible((int)($row['portal_agency_id'] ?? 0))) {
             $this->logout(); return null;
         }

@@ -82,7 +82,8 @@ final class AgencyDealerAssignments
             if(!$locked)throw new DomainException('Listing unavailable. Refresh listings.');
             $current=$this->db->query("SELECT * FROM portal_listing_dealer_assignments WHERE portal_listing_id=? AND assignment_status='active' FOR UPDATE",[$listing])->getRowArray();
             $actor=$this->db->query('SELECT id,portal_agency_id,enabled,auth_version,must_change_password FROM agency_portal_accounts WHERE id=? FOR UPDATE',[$account])->getRowArray();
-            if(!$actor||(int)$actor['portal_agency_id']!==$agency||!(int)$actor['enabled']||(int)$actor['auth_version']!==$authVersion||(int)$actor['must_change_password'])throw new DomainException('Your agency session changed. Please sign in again.');
+            $otpAuthenticated=session()->get('agency_portal_password_verified_by_otp')===true;
+            if(!$actor||(int)$actor['portal_agency_id']!==$agency||!(int)$actor['enabled']||(int)$actor['auth_version']!==$authVersion||((int)$actor['must_change_password']&&!$otpAuthenticated))throw new DomainException('Your agency session changed. Please sign in again.');
             $query=(new AgencyPortalListings($this->db))->assignmentQuery($agency)->where('pl.id',$listing)->getCompiledSelect();
             $row=$this->db->query($query.' FOR UPDATE')->getRowArray();
             if(!$row)throw new DomainException('Listing ownership, approval or mapping changed. Refresh listings.');
