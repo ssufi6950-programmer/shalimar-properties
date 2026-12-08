@@ -14,6 +14,9 @@ class Whatsapp extends \CodeIgniter\Config\BaseConfig
     public string $agentAssignmentLanguageCode = 'en';
     public string $agencyStatusTemplateName = 'agency_property_status_update';
     public string $agencyStatusLanguageCode = 'en_US';
+    /** Template sent after an Agency Portal dealer assignment is committed. */
+    public string $agencyDealerAssignmentTemplateName = 'agency_dealer_property_assignment';
+    public string $agencyDealerAssignmentLanguageCode = 'en';
     public string $secondBodyText = 'share this code with';
     public bool $logResponses = false;
     /** Meta webhook verification token; configure privately in .env. */
@@ -28,5 +31,7 @@ class Whatsapp extends \CodeIgniter\Config\BaseConfig
         $this->agentAssignmentLanguageCode = (string) env('whatsapp.agentAssignmentLanguageCode', $this->agentAssignmentLanguageCode);
         $this->agencyStatusTemplateName = (string) env('whatsapp.agencyStatusTemplateName', $this->agencyStatusTemplateName);
         $this->agencyStatusLanguageCode = (string) env('whatsapp.agencyStatusLanguageCode', $this->agencyStatusLanguageCode);
+        $this->agencyDealerAssignmentTemplateName = (string) env('whatsapp.agencyDealerAssignmentTemplateName', $this->agencyDealerAssignmentTemplateName);
+        $this->agencyDealerAssignmentLanguageCode = (string) env('whatsapp.agencyDealerAssignmentLanguageCode', $this->agencyDealerAssignmentLanguageCode);
     }
 }

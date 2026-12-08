@@ -28,8 +28,16 @@ final class DealerAssignments extends \App\Controllers\BaseController
                 if(!is_string($value)||!preg_match('/\A[1-9][0-9]{0,17}\z/D',$value))throw new \DomainException('Choose a dealer.');
                 $membership=(int)$value;
             }
-            $service->change($id,(int)$agency['id'],(int)$agency['auth_version'],$listing,$membership,$checkpoint);
-            return $this->json(['message'=>$membership===null?'Dealer unassigned.':'Dealer assignment saved.']+$service->current($id,$listing));
+            $changed=$service->change($id,(int)$agency['id'],(int)$agency['auth_version'],$listing,$membership,$checkpoint);
+            $response=['message'=>$membership===null?'Dealer unassigned.':'Dealer assignment saved.'];
+            if($membership!==null&&$changed){
+                try{$response['whatsapp']=(new \App\Services\AgencyDealerAssignmentWhatsapp(db_connect()))->send($id,$listing,$membership);}
+                catch(\Throwable $e){
+                    log_message('error','Agency dealer assignment WhatsApp failed unexpectedly: listing={listing} type={type}.',['listing'=>$listing,'type'=>get_class($e)]);
+                    $response['whatsapp']=['status'=>'failed'];
+                }
+            }elseif($membership!==null)$response['whatsapp']=['status'=>'not_needed'];
+            return $this->json($response+$service->current($id,$listing));
         }catch(\DomainException $e){return $this->json(['message'=>$e->getMessage()],409);}
     }
 

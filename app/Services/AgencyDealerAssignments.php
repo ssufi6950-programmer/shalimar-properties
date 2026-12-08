@@ -73,7 +73,8 @@ final class AgencyDealerAssignments
             'record_version'=>(int)$row['record_version']+1,'updated_at'=>$now]);
     }
 
-    public function change(int $agency,int $account,int $authVersion,int $listing,?int $membership,string $checkpoint): void
+    /** Returns true only when a new dealer assignment row was committed. */
+    public function change(int $agency,int $account,int $authVersion,int $listing,?int $membership,string $checkpoint): bool
     {
         $this->db->transBegin();
         try {
@@ -93,6 +94,7 @@ final class AgencyDealerAssignments
                 if(!$this->db->query($query.' FOR UPDATE')->getRowArray())throw new DomainException('Dealer membership or source mapping changed. Choose a current matching dealer.');
             }
             $effective=$this->effective($agency,[$listing],true)[$listing]??null;
+            $changed=$membership!==null&&(!$effective||$effective['membership_id']!==$membership);
             $now=date('Y-m-d H:i:s');
             if($current && !$effective)$this->revoke($current,$account,true,'Assignment no longer matches the current listing portfolio or dealer membership.',$now);
             elseif($current && ($membership===null || $effective['membership_id']!==$membership))$this->revoke($current,$account,false,$membership===null?'Agency unassigned dealer.':'Agency reassigned listing to another dealer.',$now);
@@ -104,6 +106,7 @@ final class AgencyDealerAssignments
                     'record_version'=>1,'created_at'=>$now,'updated_at'=>$now]);
             }
             if(!$this->db->transStatus() || !$this->db->transCommit())throw new \RuntimeException('Assignment transaction failed.');
+            return $changed;
         } catch(Throwable $e){
             $this->db->transRollback();$this->db->resetTransStatus();
             if($e instanceof DomainException)throw $e;
